@@ -52,6 +52,16 @@ class GroupAudioMixer<K : Any>(
     @Volatile
     private var hostLastTalkTick = Long.MIN_VALUE / 2
 
+    // [DEBUG-net] Host mic frames replaced before a tick took them, and 1-3 tick holes inside speech.
+    @Volatile var debugMicOverwritten = 0L
+        private set
+    @Volatile var debugMicMissed = 0L
+        private set
+    private var debugTicksSinceMic = Int.MAX_VALUE
+
+    /** [DEBUG-net] The per-rider jitter buffers, for the health log. */
+    fun debugBuffers(): Map<K, JitterBuffer> = buffers
+
     /** A decoded frame from rider [key]. */
     fun onIncoming(key: K, sequence: Long, pcm: ShortArray, sampleCount: Int) {
         buffers.computeIfAbsent(key) { newBuffer() }.push(sequence, pcm, sampleCount)
@@ -66,6 +76,7 @@ class GroupAudioMixer<K : Any>(
             if (pcm == null) {
                 pendingMicFresh = false
             } else {
+                if (pendingMicFresh) debugMicOverwritten++ // [DEBUG-net]
                 System.arraycopy(pcm, 0, pendingMic, 0, minOf(sampleCount, frameSamples))
                 pendingMicFresh = true
                 pendingMicDucks = ducksMusic
@@ -109,6 +120,13 @@ class GroupAudioMixer<K : Any>(
         }
 
         if (micTalking) hostLastTalkTick = tickNow
+        // [DEBUG-net]
+        if (micTalking) {
+            if (debugTicksSinceMic in 1..3) debugMicMissed += debugTicksSinceMic
+            debugTicksSinceMic = 0
+        } else if (debugTicksSinceMic != Int.MAX_VALUE) {
+            debugTicksSinceMic++
+        }
         for (i in 0 until frameSamples) {
             total[i] = if (micTalking) mic[i].toInt() else 0
             everyRider[i] = 0

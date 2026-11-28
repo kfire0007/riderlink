@@ -12,6 +12,7 @@ import com.riderlink.intercom.audio.GroupMixing
 import com.riderlink.intercom.audio.IntercomAudioEngine
 import com.riderlink.intercom.audio.MicClipRecorder
 import com.riderlink.intercom.audio.MicSensitivity
+import com.riderlink.intercom.audio.NetHealthProbe // [DEBUG-net]
 import com.riderlink.intercom.audio.SpeechModel
 import com.riderlink.intercom.audio.SpeechReading
 import com.riderlink.intercom.music.HostMusicPlayer
@@ -127,10 +128,23 @@ class RideVoice(
         scope.launch { music.state.collect { ride.setNowPlaying(it.nowPlaying) } }
         // The mic follows the headset: the engine records from the headset's own mic and reports
         // back which mic Android really used, for the ride screen.
-        engine.onMicRouted = { headset.onMicRouted(it) }
+        // [DEBUG-net] Also written to files/net-health.log: some phones (vivo) drop an app's logcat lines.
+        val netLogFile = java.io.File(context.filesDir, "net-health.log").apply { delete() }
+        val netClock = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US)
+        val netLog: (String) -> Unit = { line ->
+            Log.i(NET_LOG_TAG, line)
+            if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                runCatching { netLogFile.appendText(netClock.format(java.util.Date()) + " " + line + '\n') }
+            }
+        }
+        engine.onMicRouted = {
+            netLog("[DEBUG-net] mic routed: type ${it?.type} ${it?.productName} rates ${it?.sampleRates?.toList()}")
+            headset.onMicRouted(it)
+        }
         // Debug builds log what the speech detector hears every half second, for tuning on the road.
         if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             engine.onSpeechWindow = { window -> Log.d(SPEECH_LOG_TAG, window.toString()) }
+            engine.netProbe = NetHealthProbe(netLog) // [DEBUG-net]
             keepMicClipsForDebugging(context)
             CaptureDebugTools(context, engine, headset).install() // tickets 15 and 16
         }
@@ -347,6 +361,7 @@ class RideVoice(
 
         /** `adb logcat -s RiderLink-Speech` shows the speech detector every half second (debug builds). */
         const val SPEECH_LOG_TAG = "RiderLink-Speech"
+        const val NET_LOG_TAG = "RiderLink-Net" // [DEBUG-net]
 
         const val SAVE_MIC_CLIP_ACTION = "com.riderlink.intercom.debug.SAVE_MIC_CLIP"
     }

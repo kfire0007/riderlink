@@ -159,6 +159,9 @@ class IntercomAudioEngine(
     /** Debug builds: every raw mic frame, before the speech detector (capture thread). */
     @Volatile
     var onRawMicFrame: ((ShortArray) -> Unit)? = null
+
+    /** [DEBUG-net] Debug builds: logs arrival, mixing and playback health every 2 s. */
+    @Volatile var netProbe: NetHealthProbe? = null
     private val speechWindow = SpeechWindow()
 
     /** Called (on any thread) with the mic the recorder actually ended up on. */
@@ -245,6 +248,7 @@ class IntercomAudioEngine(
     fun onIncomingAudio(source: Any, codecId: Byte, sequenceNumber: Long, payload: ByteArray, offset: Int, length: Int) {
         if (!running.get() || pausedForCall.get() || length <= 0) return
         if (codecId != CodecId.OPUS && length < AudioConfig.BYTES_PER_FRAME) return
+        netProbe?.onArrival(source) // [DEBUG-net]
         synchronized(rxDecodeLock) {
             val samples = if (codecId == CodecId.OPUS) {
                 opusDecoders.getOrPut(source) { OpusCodec() }.decode(payload, offset, length, rxDecodePcm)
@@ -367,6 +371,7 @@ class IntercomAudioEngine(
                     continue
                 }
 
+                netProbe?.onRead() // [DEBUG-net]
                 onRawMicFrame?.invoke(txCapturePcm)
                 // The detector hands each frame back 60 ms late with its verdict, so a word starts whole.
                 val isSpeech = speech.process(txCapturePcm, txSpeechPcm, forceSpeech = isPushToTalkHeld())
@@ -462,6 +467,14 @@ class IntercomAudioEngine(
                 chimePlayer.mixInto(rxPlayPcm, AudioConfig.SAMPLES_PER_FRAME)
                 val written = track.write(rxPlayPcm, 0, AudioConfig.SAMPLES_PER_FRAME)
                 if (written < 0) break
+                netProbe?.let { probe -> // [DEBUG-net]
+                    probe.onTick(if (mixing != null) lastMixTickMicros else 0L)
+                    if (mixing != null) {
+                        probe.report("HOST", groupMixer.debugBuffers(), track, groupMixer.debugMicOverwritten, groupMixer.debugMicMissed)
+                    } else {
+                        probe.report("PEER", mapOf("host" to jitterBuffer), track, 0L, 0L)
+                    }
+                }
             }
         } catch (_: Exception) {
         } finally {
