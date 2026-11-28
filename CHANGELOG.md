@@ -16,6 +16,7 @@ All notable changes to **RiderLink** are documented here.
 
 ### Fixed
 - **The ride was silent in Bluetooth earbuds when the call volume was low.** RiderLink plays voice and music through the call volume, not the media volume. The volume keys now set the call volume on the ride screen, and a warning shows when it's below 40% (tap it to open the volume slider).
+- **The ride notification was redrawn about 50 times a second** (every speaking badge and level change), more than Android allows, so it dropped most of them. It now updates only when the connection or mute state it shows changes.
 
 ### Changed (speech detection, [ADR 0004](docs/adr/0004-speech-detection-on-each-sender.md))
 - **Only speech is sent.** Each phone, and the Safari page, now runs a speech detector instead of the old noise gate. Room noise, fans, breathing, rustling, taps and wind no longer reach the other riders, no longer duck the music, and no longer show you as "speaking".
