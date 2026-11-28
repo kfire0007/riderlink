@@ -372,8 +372,8 @@
 
   // Speech detector (docs/adr/0004): the same rules and numbers as the app's SpeechDetector.kt,
   // so a hands-free Safari rider only sends (and only ducks the music, and only shows "speaking")
-  // while actually talking. Voice-band sound must be 10 dB over the learned noise floor, last 60 ms
-  // and have a pitch; each frame goes out 40 ms late so a confirmed word starts whole.
+  // while actually talking. Voice-band sound must be 10 dB over the learned noise floor, hold one
+  // pitch for 60 ms and still be going; each frame goes out 60 ms late so a word starts whole.
   function makeBiquad(highPass, cutoff, rate) {
     const w0 = 2 * Math.PI * cutoff / rate, alpha = Math.sin(w0) / (2 * 0.7071), c = Math.cos(w0), a0 = 1 + alpha;
     const b0 = (highPass ? (1 + c) / 2 : (1 - c) / 2) / a0;
@@ -387,24 +387,26 @@
   }
 
   function makeSpeechDetector(n, rate) {
-    const ONSET = 3, ONSET_VOICED = 2, DELAY = ONSET - 1, HANGOVER = 15, LEARN_FRAMES = 50, LEARN_DB = -38;
-    const MARGIN_DB = 10, MIN_DB = -50, HOLD_DB = 4, BLOCK = 5, BLOCKS = 20, BIAS_DB = 1.5, VOICED = 0.45;
-    const SILENCE_DB = -120, FULL_SCALE_SQ = 32768 * 32768;
+    const ONSET = 3, DELAY = ONSET, HANGOVER = 15, LEARN_FRAMES = 50, LEARN_DB = -38;
+    const MARGIN_DB = 10, MIN_DB = -50, HOLD_DB = 4, STILL_GOING_DB = 6, BLOCK = 5, BLOCKS = 20, BIAS_DB = 1.5;
+    const VOICED = 0.45, SAME_PITCH = 0.10, MIN_PITCH_ENERGY = 1e-3, SILENCE_DB = -120, FULL_SCALE_SQ = 32768 * 32768;
     const hp = makeBiquad(true, 300, rate), lp = makeBiquad(false, 3400, rate);
     const half = n / 2, pitch = new Float32Array(n);
     const minLag = Math.floor(rate / 2 / 400), maxLag = Math.min(half, Math.floor(rate / 2 / 70));
+    const nacfByLag = new Float64Array(maxLag + 2);
     const blockMins = new Float32Array(BLOCKS);
+    const recentLevels = new Float32Array(ONSET);
     const delayed = [];
     for (let i = 0; i <= DELAY; i++) delayed.push(new Int16Array(n));
     const delayedSpeech = new Array(DELAY + 1).fill(false);
-    const recentVoiced = new Array(ONSET).fill(false);
     let blocksFilled, blockIndex, framesInBlock, blockMin, quietest, framesSeen, open, hangover, run, head;
+    let previousLag, lagBeforePrevious;
 
     function reset() {
-      hp.reset(); lp.reset(); pitch.fill(0); blockMins.fill(0);
+      hp.reset(); lp.reset(); pitch.fill(0); blockMins.fill(0); recentLevels.fill(0);
       blocksFilled = 0; blockIndex = 0; framesInBlock = 0; blockMin = Infinity; quietest = Infinity;
-      framesSeen = 0; open = false; hangover = 0; run = 0; head = 0;
-      recentVoiced.fill(false); delayedSpeech.fill(false); delayed.forEach((d) => d.fill(0));
+      framesSeen = 0; open = false; hangover = 0; run = 0; head = 0; previousLag = 0; lagBeforePrevious = 0;
+      delayedSpeech.fill(false); delayed.forEach((d) => d.fill(0));
     }
 
     function analyse(input) {
@@ -418,11 +420,12 @@
       return 10 * Math.log10(sumSq / n / FULL_SCALE_SQ + 1e-12);
     }
 
-    function isVoiced() {
+    // The pitch period (in half-rate samples) if this frame has one: a strong normalised
+    // autocorrelation that peaks inside 70-400 Hz, not at its edge. 0 if it has none.
+    function pitchLag() {
       let energy = 0;
       for (let k = half; k < n; k++) energy += pitch[k] * pitch[k];
-      if (energy <= 0) return false;
-      let best = 0;
+      if (energy <= MIN_PITCH_ENERGY) return 0;
       for (let lag = minLag; lag <= maxLag; lag++) {
         let corr = 0, lagEnergy = 0;
         for (let k = half; k < n; k++) {
@@ -430,10 +433,17 @@
           corr += pitch[k] * past;
           lagEnergy += past * past;
         }
-        if (corr > 0 && lagEnergy > 0) best = Math.max(best, corr / Math.sqrt(energy * lagEnergy));
+        nacfByLag[lag] = corr > 0 && lagEnergy > MIN_PITCH_ENERGY ? corr / Math.sqrt(energy * lagEnergy) : 0;
       }
-      return best >= VOICED;
+      let best = 0, bestLag = 0;
+      for (let lag = minLag + 1; lag < maxLag; lag++) {
+        const v = nacfByLag[lag];
+        if (v > best && v >= nacfByLag[lag - 1] && v >= nacfByLag[lag + 1]) { best = v; bestLag = lag; }
+      }
+      return bestLag > 0 && best >= VOICED ? bestLag : 0;
     }
+
+    function samePitch(x, y) { return x > 0 && y > 0 && Math.abs(x - y) <= SAME_PITCH * Math.max(x, y); }
 
     function currentFloor() {
       if (blocksFilled > 0) {
@@ -459,22 +469,26 @@
     // Takes one frame, writes the frame from DELAY frames ago into output, and says if it's speech.
     function process(input, output, forceSpeech) {
       delayed[head].set(input);
-      const level = analyse(input), voiced = isVoiced(), floor = currentFloor();
+      const level = analyse(input), lag = pitchLag(), floor = currentFloor();
       const openDb = framesSeen < LEARN_FRAMES ? Math.max(LEARN_DB, floor + MARGIN_DB) : Math.max(floor + MARGIN_DB, MIN_DB);
+      const pitchHeld = samePitch(lag, previousLag) && samePitch(previousLag, lagBeforePrevious);
       let isSpeech;
       if (open) {
-        if (level >= openDb - HOLD_DB) { hangover = HANGOVER; isSpeech = true; }
+        if (level >= openDb - HOLD_DB && pitchHeld) { hangover = HANGOVER; isSpeech = true; }
         else if (hangover > 0) { hangover--; isSpeech = true; }
         else { open = false; isSpeech = false; }
       } else {
-        if (level >= openDb) { recentVoiced[run % ONSET] = voiced; run++; }
-        else { run = 0; recentVoiced.fill(false); }
-        isSpeech = run >= ONSET && recentVoiced.filter(Boolean).length >= ONSET_VOICED;
+        if (level >= openDb) { recentLevels[run % ONSET] = level; run++; }
+        else run = 0;
+        const stillGoing = level >= Math.max(...recentLevels) - STILL_GOING_DB;
+        isSpeech = run >= ONSET && pitchHeld && stillGoing;
         if (isSpeech) {
-          open = true; hangover = HANGOVER; run = 0; recentVoiced.fill(false);
+          open = true; hangover = HANGOVER; run = 0;
           for (let back = 1; back <= DELAY; back++) delayedSpeech[(head - back + delayed.length) % delayed.length] = true;
         }
       }
+      lagBeforePrevious = previousLag;
+      previousLag = lag;
       delayedSpeech[head] = isSpeech || forceSpeech;
       learnFloor(level);
       framesSeen++;

@@ -92,6 +92,80 @@ class SpeechDetectorTest {
         assertEquals(-1, verdicts.firstSpeech())
     }
 
+    /**
+     * Handling the earbuds: clicks at irregular moments and bursts of rubbing (broadband scratching
+     * that swells and fades), loud. In the field these came through the buds' mic at -10 to -40 dBFS.
+     */
+    private fun handling(seed: Long): (Int) -> Double {
+        val random = Random(seed)
+        var nextClick = 0
+        var clickAt = -10_000
+        var clickAmplitude = 0.0
+        var rubUntil = 0
+        var nextRub = 0
+        var rubAmplitude = 0.0
+        var scratch = 0.0
+        return { s ->
+            if (s >= nextClick) {
+                clickAt = s
+                clickAmplitude = 5000.0 + random.nextDouble() * 15_000.0
+                nextClick = s + 400 + random.nextInt(4000) // 25 to 275 ms apart, never regular
+            }
+            if (s >= nextRub) {
+                rubUntil = s + 1600 + random.nextInt(4800) // a 100-400 ms rub
+                rubAmplitude = 1000.0 + random.nextDouble() * 6000.0
+                nextRub = rubUntil + random.nextInt(8000)
+            }
+            val t = s - clickAt
+            val click = if (t < 80) clickAmplitude * exp(-t / 20.0) * random.nextGaussian() else 0.0
+            // Scratching: noise through a resonance that wanders, so it never settles on a pitch.
+            scratch = 0.7 * scratch + random.nextGaussian()
+            val rub = if (s < rubUntil) rubAmplitude * scratch * (0.5 + 0.5 * sin(2 * PI * 6.0 * s / fs)) else 0.0
+            click + rub + random.nextGaussian() * 30
+        }
+    }
+
+    @Test
+    fun handlingTheEarbuds_clicksAndRubbing_isNotSpeech() {
+        for (seed in 20L..29L) {
+            val noise = handling(seed)
+            val verdicts = run(SpeechDetector(), 300) { s -> noise(s) }
+            assertEquals("seed $seed", -1, verdicts.drop(SpeechDetector.LEARN_FRAMES).indexOfFirst { it })
+        }
+    }
+
+    @Test
+    fun singleTapsThatRingOut_evenAtOnePitch_areNotSpeech() {
+        for (seed in 30L..34L) {
+            val random = Random(seed)
+            var nextTap = 0
+            var tapAt = -100_000
+            var ringHz = 200.0
+            var amplitude = 0.0
+            // A tap every 150-400 ms, each ringing ~60 ms at its own pitch, out of digital silence.
+            val taps: (Int) -> Double = { s ->
+                if (s >= nextTap) {
+                    tapAt = s
+                    ringHz = 120.0 + random.nextDouble() * 280.0
+                    amplitude = 6000.0 + random.nextDouble() * 14_000.0
+                    nextTap = s + 2400 + random.nextInt(4000)
+                }
+                val t = s - tapAt
+                if (t < 1500) amplitude * exp(-t / 250.0) * sin(2 * PI * ringHz * t / fs) else 0.0
+            }
+            val verdicts = run(SpeechDetector(), 250) { s -> taps(s) }
+            assertEquals("seed $seed", -1, verdicts.drop(SpeechDetector.LEARN_FRAMES).indexOfFirst { it })
+        }
+    }
+
+    @Test
+    fun speechStillCounts_whenTheMicIsDigitalSilenceBetweenWords() {
+        // The realme's buds plus noise suppression give exact zeros between sounds.
+        val voice = speech(amplitude = 2000.0)
+        val verdicts = run(SpeechDetector(), 200) { s -> if (s / n >= 80) voice(s - 80 * n) else 0.0 }
+        assertTrue(verdicts.firstSpeech() - delay in 79..80)
+    }
+
     @Test
     fun aSteadyEngineLikeHum_hasPitchButIsLearnedAsTheFloor() {
         val hum = speech(amplitude = 1500.0, onMs = 1000, offMs = 0, f0 = 90.0)
@@ -120,19 +194,22 @@ class SpeechDetectorTest {
             val f = s / n
             fan(s) + if (f in startFrame until endFrame) voice(s - startFrame * n) else 0.0
         }
-        // Verdict i is for input frame i - delay: the first speech frame is the one the voice started in.
-        assertEquals(startFrame, verdicts.firstSpeech() - delay)
+        // Verdict i is for input frame i - delay: speech starts with the voice, or one frame before it
+        // (the frame before the vowel goes out too, for the consonant that leads into it).
+        val start = verdicts.firstSpeech() - delay
+        assertTrue("starts at frame " + start, start in startFrame - 1..startFrame)
         for (i in startFrame + delay until endFrame + delay) assertTrue("frame $i dropped mid-sentence", verdicts[i])
         val lastSpeech = verdicts.indexOfLast { it } - delay
         assertTrue("let go ${lastSpeech - endFrame} frames after the voice", lastSpeech - endFrame in 0..SpeechDetector.HANGOVER_FRAMES + 1)
     }
 
     @Test
-    fun theOutputIsTheInputDelayedByTwoFrames() {
+    fun theOutputIsTheInputDelayedByThreeFrames() {
         val detector = SpeechDetector()
         val output = ShortArray(n)
-        val frames = List(5) { f -> ShortArray(n) { (f * 1000 + it).toShort() } }
+        val frames = List(6) { f -> ShortArray(n) { (f * 1000 + it).toShort() } }
         val seen = frames.map { frame -> detector.process(frame, output); output.copyOf() }
+        assertEquals(3, delay)
         assertArrayEquals(frames[0], seen[delay])
         assertArrayEquals(frames[2], seen[2 + delay])
     }

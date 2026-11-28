@@ -31,13 +31,17 @@ data class SpeechReading(val noiseFloorDb: Float, val levelDb: Float, val speaki
  *  - it is [MicSensitivity.marginDb] above the noise floor the detector keeps learning (the
  *    quietest moments of the last two seconds) and above [MicSensitivity.minLevelDb];
  *  - it lasts [ONSET_FRAMES] frames (60 ms), so taps and clicks don't count;
- *  - at least [ONSET_VOICED] of those frames have a pitch (a voice is periodic; breathing, rustling,
- *    wind and fans are not).
- * Once speaking, energy alone keeps it open (unvoiced consonants), with a few dB of hysteresis,
- * until [HANGOVER_FRAMES] (300 ms) after the voice drops away.
+ *  - all [ONSET_FRAMES] frames have a pitch, and the same one (a vowel holds its pitch for 60 ms and
+ *    more; breathing, rustling, wind and fans have none, and a knock on the earbuds rings for a
+ *    frame or two at a pitch of its own);
+ *  - it is still going: the last frame within [STILL_GOING_DB] of the loudest, not dying away as a
+ *    tap ringing out does.
+ * Once speaking, each loud frame that holds the pitch of the two before it keeps it open; consonants
+ * and short pauses ride on the [HANGOVER_FRAMES] (300 ms) after the last of them.
  *
  * So that the start of a word isn't lost while the detector confirms it, [process] returns each
- * frame [DELAY_FRAMES] frames (40 ms) late, with its verdict. For the first second after [reset]
+ * frame [DELAY_FRAMES] frames (60 ms) late, with its verdict: the confirming frames and the one
+ * before them (the consonant before the vowel, the "h" of "hey") go out as speech. For the first second after [reset]
  * (the mic just opened) the floor isn't known yet, so a cautious fixed level applies.
  *
  * One instance per mic, used from the capture thread only; the readings for diagnostics are
@@ -60,8 +64,14 @@ class SpeechDetector(
     var levelDb: Float = SILENCE_DB
         private set
 
-    /** Capture thread: whether the latest frame had a pitch, and the level it had to reach. */
+    /** Capture thread: whether the latest frame had a pitch (its period and strength), and the level it had to reach. */
     var lastVoiced: Boolean = false
+        private set
+    var lastPitchLag: Int = 0
+        private set
+    var lastPitchStrength: Float = 0f
+        private set
+    var lastPitchHeld: Boolean = false
         private set
     var lastOpenDb: Float = SILENCE_DB
         private set
@@ -93,7 +103,10 @@ class SpeechDetector(
     private var open = false
     private var hangover = 0
     private var candidateRun = 0
-    private val recentVoiced = BooleanArray(ONSET_FRAMES)
+    private val recentLevels = FloatArray(ONSET_FRAMES)
+    private var previousLag = 0
+    private var lagBeforePrevious = 0
+    private val nacfByLag = FloatArray(maxLag + 2)
 
     // Delay line: DELAY_FRAMES + 1 frames, each with its verdict.
     private val delayed = Array(DELAY_FRAMES + 1) { ShortArray(frameSamples) }
@@ -118,7 +131,9 @@ class SpeechDetector(
         open = false
         hangover = 0
         candidateRun = 0
-        recentVoiced.fill(false)
+        recentLevels.fill(0f)
+        previousLag = 0
+        lagBeforePrevious = 0
         delayed.forEach { it.fill(0) }
         delayedSpeech.fill(false)
         head = 0
@@ -147,9 +162,13 @@ class SpeechDetector(
         lastVoiced = voiced
         lastOpenDb = openDb
 
+        val lag = if (voiced) lastPitchLag else 0
+        lastPitchHeld = pitchHeld(lag)
         var isSpeech: Boolean
         if (open) {
-            if (level >= openDb - HOLD_DB) {
+            // Only the voice going on keeps it open: loud, and the pitch held over three frames.
+            val carriesOn = level >= openDb - HOLD_DB && pitchHeld(lag)
+            if (carriesOn) {
                 hangover = HANGOVER_FRAMES
                 isSpeech = true
             } else if (hangover > 0) {
@@ -161,23 +180,23 @@ class SpeechDetector(
             }
         } else {
             if (level >= openDb) {
-                recentVoiced[candidateRun % ONSET_FRAMES] = voiced
+                recentLevels[candidateRun % ONSET_FRAMES] = level
                 candidateRun++
             } else {
                 candidateRun = 0
-                recentVoiced.fill(false)
             }
-            isSpeech = candidateRun >= ONSET_FRAMES && recentVoiced.count { it } >= ONSET_VOICED
+            isSpeech = candidateRun >= ONSET_FRAMES && pitchHeld(lag) && stillGoing(level)
             if (isSpeech) {
                 open = true
                 hangover = HANGOVER_FRAMES
                 candidateRun = 0
-                recentVoiced.fill(false)
                 // The frames that confirmed it are speech too: they're still in the delay line.
                 for (back in 1..DELAY_FRAMES) delayedSpeech[(head - back + delayed.size) % delayed.size] = true
             }
         }
         speaking = open
+        lagBeforePrevious = previousLag
+        previousLag = lag
         delayedSpeech[head] = isSpeech || forceSpeech
 
         learnFloor(level)
@@ -210,26 +229,48 @@ class SpeechDetector(
         return db
     }
 
-    /** Whether the current frame has a pitch: a strong normalised autocorrelation at 70–400 Hz. */
+    /** Whether this frame and the two before it all have the same pitch. */
+    private fun pitchHeld(lag: Int): Boolean = samePitch(lag, previousLag) && samePitch(previousLag, lagBeforePrevious)
+
+    /** Whether the sound is still going at [level], not falling away from its onset like a tap. */
+    private fun stillGoing(level: Float): Boolean {
+        var loudest = -Float.MAX_VALUE
+        for (l in recentLevels) if (l > loudest) loudest = l
+        return level >= loudest - STILL_GOING_DB
+    }
+
+    /**
+     * Whether the current frame has a pitch: a strong normalised autocorrelation that peaks inside
+     * 70–400 Hz. A best value at the edge of the range isn't a pitch, just sound above or below it.
+     */
     private fun isVoiced(): Boolean {
-        var energy = 0f
-        for (n in half until 2 * half) energy += pitch[n] * pitch[n]
-        if (energy <= 0f) return false
-        var best = 0f
+        lastPitchLag = 0
+        lastPitchStrength = 0f
+        var energy = 0.0
+        for (n in half until 2 * half) energy += (pitch[n] * pitch[n]).toDouble()
+        if (energy <= MIN_PITCH_ENERGY) return false
         for (lag in minLag..maxLag) {
-            var corr = 0f
-            var lagEnergy = 0f
+            var corr = 0.0
+            var lagEnergy = 0.0
             for (n in half until 2 * half) {
                 val past = pitch[n - lag]
-                corr += pitch[n] * past
-                lagEnergy += past * past
+                corr += (pitch[n] * past).toDouble()
+                lagEnergy += (past * past).toDouble()
             }
-            if (corr > 0f && lagEnergy > 0f) {
-                val nacf = corr / sqrt(energy * lagEnergy)
-                if (nacf > best) best = nacf
+            nacfByLag[lag] = if (corr > 0.0 && lagEnergy > MIN_PITCH_ENERGY) (corr / sqrt(energy * lagEnergy)).toFloat() else 0f
+        }
+        var best = 0f
+        var bestLag = 0
+        for (lag in minLag + 1 until maxLag) {
+            val v = nacfByLag[lag]
+            if (v > best && v >= nacfByLag[lag - 1] && v >= nacfByLag[lag + 1]) {
+                best = v
+                bestLag = lag
             }
         }
-        return best >= VOICED_NACF
+        lastPitchLag = bestLag
+        lastPitchStrength = best
+        return bestLag > 0 && best >= VOICED_NACF
     }
 
     private fun currentFloor(): Float = when {
@@ -308,11 +349,8 @@ class SpeechDetector(
         /** Sound must last this many frames (60 ms) before it counts; taps and clicks are shorter. */
         const val ONSET_FRAMES = 3
 
-        /** Of those frames, at least this many must have a pitch. */
-        const val ONSET_VOICED = 2
-
-        /** [process] hands each frame back this late (40 ms), so a confirmed word starts whole. */
-        const val DELAY_FRAMES = ONSET_FRAMES - 1
+        /** [process] hands each frame back this late (60 ms), so a confirmed word starts whole. */
+        const val DELAY_FRAMES = ONSET_FRAMES
 
         /** Speaking lasts this long after the voice drops away (15 x 20 ms = 300 ms). */
         const val HANGOVER_FRAMES = 15
@@ -329,6 +367,19 @@ class SpeechDetector(
         private const val MAX_PITCH_HZ = 400
         private const val VOICED_NACF = 0.45f
 
+        /** A voice's pitch moves less than this from one 20 ms frame to the next. */
+        private const val SAME_PITCH_TOLERANCE = 0.10f
+
+        /** When speech is confirmed, the sound is within this of its loudest onset frame; a tap isn't. */
+        private const val STILL_GOING_DB = 6f
+
+        /** Below this (in squared half-rate samples) a frame is too quiet to judge its pitch. */
+        private const val MIN_PITCH_ENERGY = 1e-3
+
+        /** Whether two pitch periods (in half-rate samples; 0 = no pitch) are the same pitch. */
+        internal fun samePitch(a: Int, b: Int): Boolean =
+            a > 0 && b > 0 && kotlin.math.abs(a - b) <= SAME_PITCH_TOLERANCE * maxOf(a, b)
+
         /** Once speaking, the voice may dip this far below the opening level and still count. */
         private const val HOLD_DB = 4f
 
@@ -343,7 +394,8 @@ class SpeechDetector(
 
 /**
  * Half a second of a [SpeechDetector]'s view, for the debug log: the floor, the loudest frame, and
- * how many frames were loud enough, had a pitch, and counted as speech. Reused; capture thread only.
+ * how many frames were loud enough, had a pitch, held it from the two frames before, and counted as
+ * speech. Reused; capture thread only.
  */
 class SpeechWindow {
     var floorDb = SpeechDetector.SILENCE_DB
@@ -356,6 +408,8 @@ class SpeechWindow {
         private set
     var voicedFrames = 0
         private set
+    var heldFrames = 0
+        private set
     var speechFrames = 0
         private set
     private var frames = 0
@@ -367,6 +421,7 @@ class SpeechWindow {
         if (level > maxLevelDb) maxLevelDb = level
         if (level >= detector.lastOpenDb) loudFrames++
         if (detector.lastVoiced) voicedFrames++
+        if (detector.lastPitchHeld) heldFrames++
         if (verdict) speechFrames++
         floorDb = detector.noiseFloorDb
         openDb = detector.lastOpenDb
@@ -377,14 +432,15 @@ class SpeechWindow {
         maxLevelDb = SpeechDetector.SILENCE_DB
         loudFrames = 0
         voicedFrames = 0
+        heldFrames = 0
         speechFrames = 0
         frames = 0
     }
 
     override fun toString(): String = String.format(
         java.util.Locale.US,
-        "floor %.1f open %.1f max %.1f dBFS | loud %d voiced %d speech %d of %d",
-        floorDb, openDb, maxLevelDb, loudFrames, voicedFrames, speechFrames, FRAMES
+        "floor %.1f open %.1f max %.1f dBFS | loud %d voiced %d held %d speech %d of %d",
+        floorDb, openDb, maxLevelDb, loudFrames, voicedFrames, heldFrames, speechFrames, FRAMES
     )
 
     companion object {

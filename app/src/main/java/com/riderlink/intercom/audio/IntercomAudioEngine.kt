@@ -343,7 +343,7 @@ class IntercomAudioEngine(
                     continue
                 }
 
-                // The detector hands each frame back 40 ms late with its verdict, so a word starts whole.
+                // The detector hands each frame back 60 ms late with its verdict, so a word starts whole.
                 val isSpeech = speech.process(txCapturePcm, txSpeechPcm, forceSpeech = isPushToTalkHeld())
                 val pass = shouldTransmit() && isSpeech
                 onSpeechWindow?.let { report -> if (speechWindow.add(speech, isSpeech)) report(speechWindow) }
