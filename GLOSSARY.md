@@ -8,6 +8,14 @@ Offline phone-to-phone voice intercom for riders sharing a bike or riding in a s
 The period during which phones are linked for voice, from choosing to host or join until it ends. Every linked phone takes part in the same **Ride**.
 _Avoid_: Session (except in **Session token**), call, connection
 
+**Two-way ride**:
+A **Ride** of exactly two **Riders** who hear each other directly, with nothing mixed: a rider and pillion on one bike, or two bikes. The **Host** chooses it when starting, and it stays two-way until it ends.
+_Avoid_: Mode, 1:1, duo, pair ride
+
+**Group ride**:
+A **Ride** for three or more **Riders**, where the **Host** builds each **Mix-minus**. The **Host** chooses it when starting.
+_Avoid_: Mode, conference, multi-ride
+
 **Rider**:
 Any person taking part in a **Ride**, whatever their role.
 _Avoid_: User, member
@@ -53,7 +61,7 @@ _Avoid_: PIN, password
 ## Group rides
 
 **Mix-minus**:
-What one **Rider** hears in a group **Ride**: every other **Rider**, never their own voice. The **Host** builds one for each **Peer**.
+What one **Rider** hears in a **Group ride**: every other **Rider**, never their own voice. The **Host** builds one for each **Peer**.
 _Avoid_: Mix (alone), conference audio
 
 **Rider name**:
@@ -90,6 +98,14 @@ _Avoid_: Connection, transport, session
 A **Peer**'s heartbeat has stopped while the local network is still up; it recovers by itself once packets flow again.
 _Avoid_: Disconnected, dropped
 
+**Away**:
+A **Safari peer** whose page is hidden, because the iPhone is locked or another app is in front. Its voice stops until its **Rider** brings Safari back; unlike **Reconnecting**, it never recovers by itself.
+_Avoid_: Locked, asleep, Reconnecting (for this case)
+
+**Dropout**:
+A **Rider**'s voice stops or breaks up for everyone hearing it while its **Link** stays up and nothing shows on screen.
+_Avoid_: Disconnection, Reconnecting, lag
+
 **Network lost**:
 The local network itself is gone (the **Host**'s hotspot was stopped, or a **Peer** left the Wi-Fi), so the **Ride**'s links cannot recover without rejoining the network.
 _Avoid_: Reconnecting, link lost
@@ -119,3 +135,11 @@ _Avoid_: Wind gate, threshold, gate level
 **Headphones**:
 A **Headset** with no mic of its own, so the voice comes from the phone's mic.
 _Avoid_: Plain earphones
+
+**Telephone band**:
+A Bluetooth **Headset**'s call audio has come up narrow, with nothing above about 4 kHz, so every voice through it sounds like an old phone line. It can differ each time the headset's call audio opens.
+_Avoid_: Narrowband link, Bluetooth link (a **Link** is between phones), CVSD
+
+**Talkspurt**:
+One unbroken stretch of a **Rider**'s voice as it is sent, from when they start **Speaking** until the speaking hangover runs out.
+_Avoid_: Burst (that is how Wi-Fi delivers packets), utterance
