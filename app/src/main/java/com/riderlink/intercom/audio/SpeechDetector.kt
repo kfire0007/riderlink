@@ -39,6 +39,13 @@ data class SpeechReading(val noiseFloorDb: Float, val levelDb: Float, val speaki
  * Once speaking, each loud frame that holds the pitch of the two before it keeps it open; consonants
  * and short pauses ride on the [HANGOVER_FRAMES] (300 ms) after the last of them.
  *
+ * With a [model] (Silero VAD, the normal case on a phone), the model replaces the pitch rules: loud
+ * sound starts speech once the model says it's a voice ([MODEL_ON]) and stays open while it keeps
+ * saying so ([MODEL_HOLD]). On the realme 5 with Redmi Buds, taps rang as steady tones that no pitch
+ * rule could tell from a voice; the model can. It hears every frame, silence included: given the
+ * unbroken stream it was trained on it scores those taps near 0, but straight after a reset it
+ * scored some of them 0.7-0.97.
+ *
  * So that the start of a word isn't lost while the detector confirms it, [process] returns each
  * frame [DELAY_FRAMES] frames (60 ms) late, with its verdict: the confirming frames and the one
  * before them (the consonant before the vowel, the "h" of "hey") go out as speech. For the first second after [reset]
@@ -53,6 +60,14 @@ class SpeechDetector(
 ) {
     @Volatile
     var sensitivity: MicSensitivity = MicSensitivity.DEFAULT
+
+    /** The learned voice judge; null until it loads (or if it can't), then the pitch rules decide. */
+    @Volatile
+    var model: SpeechModel? = null
+
+    /** Capture thread: the model's latest probability (for the debug log); 0 without a model. */
+    var lastModelProbability: Float = 0f
+        private set
 
     /** Learned background level in the voice band, dBFS (for diagnostics). */
     @Volatile
@@ -132,6 +147,8 @@ class SpeechDetector(
         hangover = 0
         candidateRun = 0
         recentLevels.fill(0f)
+        model?.reset()
+        lastModelProbability = 0f
         previousLag = 0
         lagBeforePrevious = 0
         delayed.forEach { it.fill(0) }
@@ -164,10 +181,19 @@ class SpeechDetector(
 
         val lag = if (voiced) lastPitchLag else 0
         lastPitchHeld = pitchHeld(lag)
+        val voiceModel = model
+        val probability = if (voiceModel != null) {
+            voiceModel.feed(input, frameSamples)
+            voiceModel.speechProbability
+        } else {
+            0f
+        }
+        lastModelProbability = probability
         var isSpeech: Boolean
         if (open) {
-            // Only the voice going on keeps it open: loud, and the pitch held over three frames.
-            val carriesOn = level >= openDb - HOLD_DB && pitchHeld(lag)
+            // Only the voice going on keeps it open: loud, and the model (or the held pitch) says voice.
+            val carriesOn = level >= openDb - HOLD_DB &&
+                (if (voiceModel != null) probability >= MODEL_HOLD else pitchHeld(lag))
             if (carriesOn) {
                 hangover = HANGOVER_FRAMES
                 isSpeech = true
@@ -185,7 +211,8 @@ class SpeechDetector(
             } else {
                 candidateRun = 0
             }
-            isSpeech = candidateRun >= ONSET_FRAMES && pitchHeld(lag) && stillGoing(level)
+            isSpeech = candidateRun >= ONSET_FRAMES &&
+                (if (voiceModel != null) probability >= MODEL_ON else pitchHeld(lag) && stillGoing(level))
             if (isSpeech) {
                 open = true
                 hangover = HANGOVER_FRAMES
@@ -367,6 +394,10 @@ class SpeechDetector(
         private const val MAX_PITCH_HZ = 400
         private const val VOICED_NACF = 0.45f
 
+        /** With a model: it must be at least this sure of a voice to start speech, and this to keep it. */
+        const val MODEL_ON = 0.5f
+        const val MODEL_HOLD = 0.35f
+
         /** A voice's pitch moves less than this from one 20 ms frame to the next. */
         private const val SAME_PITCH_TOLERANCE = 0.10f
 
@@ -410,6 +441,8 @@ class SpeechWindow {
         private set
     var heldFrames = 0
         private set
+    var maxModelProbability = 0f
+        private set
     var speechFrames = 0
         private set
     private var frames = 0
@@ -422,6 +455,7 @@ class SpeechWindow {
         if (level >= detector.lastOpenDb) loudFrames++
         if (detector.lastVoiced) voicedFrames++
         if (detector.lastPitchHeld) heldFrames++
+        if (detector.lastModelProbability > maxModelProbability) maxModelProbability = detector.lastModelProbability
         if (verdict) speechFrames++
         floorDb = detector.noiseFloorDb
         openDb = detector.lastOpenDb
@@ -433,14 +467,15 @@ class SpeechWindow {
         loudFrames = 0
         voicedFrames = 0
         heldFrames = 0
+        maxModelProbability = 0f
         speechFrames = 0
         frames = 0
     }
 
     override fun toString(): String = String.format(
         java.util.Locale.US,
-        "floor %.1f open %.1f max %.1f dBFS | loud %d voiced %d held %d speech %d of %d",
-        floorDb, openDb, maxLevelDb, loudFrames, voicedFrames, heldFrames, speechFrames, FRAMES
+        "floor %.1f open %.1f max %.1f dBFS | loud %d voiced %d held %d voice %.2f speech %d of %d",
+        floorDb, openDb, maxLevelDb, loudFrames, voicedFrames, heldFrames, maxModelProbability, speechFrames, FRAMES
     )
 
     companion object {

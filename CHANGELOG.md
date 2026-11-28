@@ -22,7 +22,7 @@ All notable changes to **RiderLink** are documented here.
 - **Mic sensitivity (Low / Normal / High) replaces the Wind gate slider.** It's remembered on each phone and shown in Push-to-talk mode too.
 - Android's noise suppressor is switched on where the phone has it.
 - Voice reaches the others 60 ms later than before, so that the first syllable of a sentence isn't cut off.
-- Taps and handling on the earbuds no longer count as speech: a sound must hold one pitch for 60 ms, as a vowel does.
+- Taps and handling on the earbuds no longer count as speech. On phones a small speech model (Silero VAD v6.2.3, MIT, on ONNX Runtime 1.31.1) makes the final call; without it, a sound must hold one pitch for 60 ms, as a vowel does. The APK grows by about 15 MB, and keeps only the 64-bit ARM library.
 - A phone playing through its speaker no longer ducks the music: its mic hears the music itself. Peers tell the Host in a third `MUSIC_PREF` byte.
 - The diagnostics drawer shows your mic's noise floor, voice level and whether it counts as speaking.
 - Riders still on v0.2 keep the old gate until they update.

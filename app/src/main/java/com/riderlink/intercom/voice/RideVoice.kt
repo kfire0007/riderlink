@@ -12,6 +12,7 @@ import com.riderlink.intercom.audio.GroupMixing
 import com.riderlink.intercom.audio.IntercomAudioEngine
 import com.riderlink.intercom.audio.MicClipRecorder
 import com.riderlink.intercom.audio.MicSensitivity
+import com.riderlink.intercom.audio.SpeechModel
 import com.riderlink.intercom.audio.SpeechReading
 import com.riderlink.intercom.music.HostMusicPlayer
 import com.riderlink.intercom.music.MusicLevel
@@ -178,6 +179,11 @@ class RideVoice(
                 .onSuccess { Log.i(SPEECH_LOG_TAG, "saved ${file.length()} bytes to ${file.path}") }
                 .onFailure { Log.w(SPEECH_LOG_TAG, "couldn't save the mic clip: ${it.message}") }
         }, "RiderLink-MicClip").start()
+    }
+
+    /** Hands the speech detector its learned voice judge (Silero), once it has loaded. */
+    fun useSpeechModel(model: SpeechModel) {
+        engine.speech.model = model
     }
 
     /** This phone's speech detector, for the diagnostics drawer. */

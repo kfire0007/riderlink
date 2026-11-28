@@ -7,6 +7,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.riderlink.intercom.audio.OpusSelfCheck
+import com.riderlink.intercom.audio.SileroSpeechModel
 import com.riderlink.intercom.music.HostMusicPlayer
 import com.riderlink.intercom.ride.Ride
 import com.riderlink.intercom.ride.adapters.AndroidHotspotFormer
@@ -75,8 +76,25 @@ class RiderLinkApp : Application() {
         music = HostMusicPlayer(this, log = { Log.w(TAG, it) })
         voice = RideVoice(this, ride, music, profile, appScope)
         locks = SessionLockManager(this)
+        loadSpeechModel()
         keepForegroundWhileRiding()
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) logOpusCost()
+    }
+
+    /**
+     * Loads Silero VAD (docs/adr/0004) off the main thread; until it's ready, or if it can't load on
+     * this phone, the speech detector uses its pitch rules.
+     */
+    private fun loadSpeechModel() {
+        Thread({
+            val started = System.nanoTime()
+            runCatching { SileroSpeechModel(assets.open(SileroSpeechModel.ASSET_PATH).use { it.readBytes() }) }
+                .onSuccess { model ->
+                    voice.useSpeechModel(model)
+                    Log.i(TAG, "Speech model ready in ${(System.nanoTime() - started) / 1_000_000} ms")
+                }
+                .onFailure { Log.w(TAG, "Speech model unavailable, using the pitch rules: ${it.message}") }
+        }, "RiderLink-SpeechModel").start()
     }
 
     /** Debug builds: time Opus on this phone once, off the main thread, for field checks. */

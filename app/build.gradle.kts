@@ -15,6 +15,12 @@ android {
         versionName = "0.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // 64-bit ARM phones only: ONNX Runtime's native library is 34 MB per CPU type (docs/adr/0004).
+        // On any other phone the model can't load and the speech detector uses its pitch rules.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildTypes {
@@ -40,6 +46,13 @@ android {
     buildFeatures {
         viewBinding = true
     }
+
+    packaging {
+        // Compress native libraries in the APK (ONNX Runtime: 34 MB raw); Android unpacks them at install.
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 base {
@@ -58,5 +71,14 @@ dependencies {
     // Opus voice codec, pure Java (no NDK). Phase 2 M1, see docs/adr/0002.
     implementation("io.github.jaredmdobson:concentus:1.0.2")
 
+    // Silero VAD (assets/silero) runs on ONNX Runtime to tell a rider's voice from taps (docs/adr/0004).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.31.1")
     testImplementation("junit:junit:4.13.2")
+    // The same API on the desktop JVM, so unit tests can run Silero on recorded clips.
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.31.1")
+}
+
+// Unit tests run on the laptop's JVM: use the desktop ONNX Runtime there, not the Android one.
+configurations.matching { it.name.contains("UnitTest") && it.name.endsWith("RuntimeClasspath") }.configureEach {
+    exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
 }
