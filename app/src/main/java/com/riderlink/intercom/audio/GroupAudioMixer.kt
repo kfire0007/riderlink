@@ -122,11 +122,19 @@ class GroupAudioMixer<K : Any>(
         }
 
         val voices = ridersTalking + if (micTalking) 1 else 0
+        // The ducker follows the voices every tick, music or not, so a gap in the music (between
+        // songs, a decoder hiccup) never brings it back at full volume over someone talking.
+        val duckFrom = ducker.gain
+        val duckTo = ducker.next(voiceActive = voices > 0)
         if (music != null) {
-            val duck = ducker.next(voiceActive = voices > 0) * MUSIC_BASE_GAIN
-            for (i in 0 until frameSamples) musicScaled[i] = (music.frame[i] * duck).toInt()
+            // Ramp sample by sample from the last tick's gain, so ducking never clicks at frame edges.
+            val step = (duckTo - duckFrom) / frameSamples
+            for (i in 0 until frameSamples) {
+                val duck = (duckFrom + step * (i + 1)) * MUSIC_BASE_GAIN
+                musicScaled[i] = (music.frame[i] * duck).toInt()
+            }
         } else {
-            ducker.reset()
+            musicScaled.fill(0)
         }
 
         val hostMusicGain = if (music != null) music.hostLevel.gain else 0f
@@ -163,10 +171,13 @@ class GroupAudioMixer<K : Any>(
         talking.keys.retainAll(riders.toSet())
     }
 
-    /** One tick of group music: a 16 kHz mono frame and who hears it how loud. */
+    /**
+     * Group music for [tick]: a 16 kHz mono frame and who hears it how loud. Made once and refilled
+     * every tick (the audio path allocates nothing per frame).
+     */
     class MusicInput<K>(
         val frame: ShortArray,
-        val hostLevel: MusicLevel,
+        @Volatile var hostLevel: MusicLevel,
         val levelOf: (K) -> MusicLevel
     )
 

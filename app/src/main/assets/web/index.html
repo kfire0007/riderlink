@@ -79,6 +79,7 @@
     background: var(--asphalt); color: var(--slate); font-size: 15px; font-weight: 600;
   }
   .seg button.active { border-color: var(--amber); color: var(--white); }
+  .seg-label { font-size: 12px; color: var(--slate); margin: 0 0 6px 2px; }
   .row { display: flex; gap: 10px; }
   .row button { flex: 1; height: 54px; font-size: 15px; }
   .hidden { display: none !important; }
@@ -133,6 +134,14 @@
       <button id="btnPtt">Push to talk</button>
     </div>
 
+    <div class="seg-label">Music for you</div>
+    <div id="musicSeg" class="seg">
+      <button data-level="OFF">Off</button>
+      <button data-level="LOW">Low</button>
+      <button data-level="MEDIUM">Medium</button>
+      <button data-level="FULL">Full</button>
+    </div>
+
     <div class="row">
       <button id="btnPocket" class="btn btn-steel">Pocket mode</button>
       <button id="btnEnd" class="btn btn-crimson">End ride</button>
@@ -162,6 +171,24 @@
   const btnHf = document.getElementById('btnHf');
   const btnPtt = document.getElementById('btnPtt');
   const pocketOverlay = document.getElementById('pocketOverlay');
+  const musicButtons = Array.from(document.querySelectorAll('#musicSeg button'));
+
+  // The rider's group-music level (the app's Off/Low/Medium/Full); remembered on this phone.
+  let musicLevel = 'MEDIUM';
+  try { musicLevel = localStorage.getItem('riderlinkMusicLevel') || 'MEDIUM'; } catch (_) {}
+  function renderMusic() {
+    musicButtons.forEach((b) => b.classList.toggle('active', b.dataset.level === musicLevel));
+  }
+  function sendMusicLevel() { sendText('ctrl:music:' + musicLevel); }
+  musicButtons.forEach((b) => {
+    b.onclick = () => {
+      musicLevel = b.dataset.level;
+      try { localStorage.setItem('riderlinkMusicLevel', musicLevel); } catch (_) {}
+      renderMusic();
+      sendMusicLevel();
+    };
+  });
+  renderMusic();
 
   const params = new URLSearchParams(location.search);
   if (params.get('token')) tokenInput.value = params.get('token').slice(0, 4);
@@ -272,6 +299,7 @@
       pillLink.textContent = 'Connected';
       pillLink.style.color = 'var(--emerald)';
       sendText('ping:' + Date.now());
+      sendMusicLevel();
       clearInterval(hbTimer);
       hbTimer = setInterval(() => sendText('ping:' + Date.now()), 1000);
     };

@@ -7,6 +7,7 @@ import com.riderlink.intercom.protocol.SessionToken
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * One Ride: pairing, the local network, the links to other phones, and ending.
@@ -59,6 +60,7 @@ class Ride(
     private var localOnCall = false
     private var goodbyeTimer: Cancellable? = null
     private var statsTimer: Cancellable? = null
+    private var statsTicks = 0
 
     /** Links that may send and receive voice. Read on audio threads. */
     @Volatile
@@ -76,7 +78,7 @@ class Ride(
 
     // Group music (docs/adr/0003).
     private var hostNowPlaying: String? = null
-    private val musicLevels = java.util.concurrent.ConcurrentHashMap<PeerLink, MusicLevel>()
+    private val musicLevels = ConcurrentHashMap<PeerLink, MusicLevel>()
 
     // --- Commands --------------------------------------------------------------------------
 
@@ -470,12 +472,11 @@ class Ride(
     private fun sendRoster(force: Boolean) {
         if (_state.value.role != RideRole.HOST || links.isEmpty()) return
         val entries = _state.value.roster.map { it.toEntry() }
-        val content = RosterSync(0, entries, hostNowPlaying)
         val last = lastSentRoster
         val changed = last == null || last.entries != entries || last.nowPlaying != hostNowPlaying
         if (!force && !changed) return
         if (changed) rosterVersion = (rosterVersion + 1) and 0xFF
-        val sync = content.copy(version = rosterVersion)
+        val sync = RosterSync(rosterVersion, entries, hostNowPlaying)
         lastSentRoster = sync
         links.keys.forEach { it.sendRoster(sync) }
     }
@@ -519,6 +520,10 @@ class Ride(
             if (myEpoch != epoch) return@postDelayed
             _stats.value = RideStats(links.keys.map { RideLinkStats(it.kind, it.stats()) })
             sendRoster(force = true)
+            // MUSIC_PREF goes over UDP once per change; repeat it now and then so a lost one heals.
+            if (++statsTicks % MUSIC_PREF_RESEND_TICKS == 0 && _state.value.role == RideRole.PEER) {
+                links.keys.forEach { it.sendMusicPref(_musicLevel.value) }
+            }
             startStatsTimer(myEpoch)
         }
     }
@@ -586,5 +591,8 @@ class Ride(
         /** How long a ride waits for its goodbyes to go out before releasing the network. */
         const val GOODBYE_GRACE_MS = 250L
         const val STATS_INTERVAL_MS = 1_000L
+
+        /** A Peer repeats its music level every 5 stats ticks (5 s). */
+        const val MUSIC_PREF_RESEND_TICKS = 5
     }
 }

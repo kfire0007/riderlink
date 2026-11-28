@@ -92,6 +92,15 @@ class IntercomAudioEngine(
     private val musicFrame = ShortArray(AudioConfig.SAMPLES_PER_FRAME)
     private var musicBitrateOn = false
 
+    /** Playback thread: ticks since the last music frame, so a short gap doesn't flip the bitrate. */
+    private var ticksWithoutMusic = MUSIC_BITRATE_HOLD_TICKS
+
+    // Made once, refilled every tick: the mix path allocates nothing per frame.
+    private val musicInput = GroupAudioMixer.MusicInput<Any>(musicFrame, MusicLevel.DEFAULT) { rider ->
+        groupMixing?.musicLevel(rider) ?: MusicLevel.OFF
+    }
+    private val isRiderMuted: (Any) -> Boolean = { rider -> groupMixing?.isMuted(rider) == true }
+
     /** Rolling mix-tick cost while hosting, for diagnostics and field checks. */
     @Volatile
     var lastMixTickMicros: Long = 0L
@@ -330,11 +339,15 @@ class IntercomAudioEngine(
                     val tickStart = System.nanoTime()
                     sharedOpusLen.fill(NOT_ENCODED)
                     sharedPcmLen.fill(NOT_ENCODED)
-                    val music = musicSource?.takeIf { it.readFrame(musicFrame) }?.let {
-                        GroupAudioMixer.MusicInput<Any>(musicFrame, hostMusicLevel, mixing::musicLevel)
+                    val music = if (musicSource?.readFrame(musicFrame) == true) {
+                        musicInput.hostLevel = hostMusicLevel
+                        musicInput
+                    } else {
+                        null
                     }
-                    useMusicBitrate(music != null)
-                    groupMixer.tick(mixing.riders(), rxPlayPcm, mixing::isMuted, music) { rider, pcm, shareKey ->
+                    ticksWithoutMusic = if (music != null) 0 else (ticksWithoutMusic + 1).coerceAtMost(MUSIC_BITRATE_HOLD_TICKS)
+                    useMusicBitrate(ticksWithoutMusic < MUSIC_BITRATE_HOLD_TICKS)
+                    groupMixer.tick(mixing.riders(), rxPlayPcm, isRiderMuted, music) { rider, pcm, shareKey ->
                         sendMix(mixing, rider, pcm, shareKey)
                     }
                     lastMixTickMicros = (System.nanoTime() - tickStart) / 1_000L
@@ -487,6 +500,9 @@ class IntercomAudioEngine(
 
     private companion object {
         const val NOT_ENCODED = -1
+
+        /** Keep the music bitrate through gaps shorter than 1 s (50 ticks), e.g. between songs. */
+        const val MUSIC_BITRATE_HOLD_TICKS = 50
 
         /** One shared mix per music level (0..3); without music everyone shares key 0. */
         val SHARE_KEYS = MusicLevel.entries.size

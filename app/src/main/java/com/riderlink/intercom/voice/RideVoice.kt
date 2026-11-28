@@ -149,7 +149,7 @@ class RideVoice(
 
     private fun onRideState(state: RideState) {
         if (state.isIdle || state.phase == RidePhase.Ending) {
-            music.pause() // the group is gone; keep the queue for the next ride
+            music.stopForRideEnd() // the group is gone: free the decoder, keep the queue for the next ride
             if (state.isIdle && state.lastOutcome == RideOutcome.EndedByHost && pipelineStarted && deferredStop == null) {
                 // The rider may have the phone in a pocket: say the ride is over in-ear, and stop the
                 // pipeline only after the chime has played (stopping clears queued chimes).

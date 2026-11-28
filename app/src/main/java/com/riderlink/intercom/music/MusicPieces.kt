@@ -25,7 +25,8 @@ enum class MusicLevel(val gain: Float, val wireVolume: Int) {
 
 /**
  * Lowers the music while anyone talks: down to [DUCKED_GAIN] fast (~60 ms) so the first words are
- * clear, back up slowly (~1 s) so it doesn't pump between words. One gain per 20 ms tick.
+ * clear, back up slowly (~1 s) so it doesn't pump between words. One target gain per 20 ms tick;
+ * the mixer ramps between ticks sample by sample, so it never clicks.
  */
 class MusicDucker {
     var gain: Float = 1f
@@ -38,10 +39,6 @@ class MusicDucker {
             minOf(1f, gain + RELEASE_PER_TICK)
         }
         return gain
-    }
-
-    fun reset() {
-        gain = 1f
     }
 
     companion object {
@@ -94,20 +91,8 @@ class PcmRingBuffer(capacitySamples: Int) {
         true
     }
 
-    fun clear() = synchronized(lock) {
-        readPos = 0
-        size = 0
-        lock.notifyAll()
-    }
-
     fun close() = synchronized(lock) {
         closed = true
         lock.notifyAll()
-    }
-
-    fun reopen() = synchronized(lock) {
-        closed = false
-        readPos = 0
-        size = 0
     }
 }
