@@ -7,8 +7,8 @@ import android.media.AudioDeviceInfo
 import android.media.AudioRecord
 import android.media.AudioRouting
 import android.media.AudioTrack
-import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AudioEffect
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.os.Handler
@@ -165,6 +165,22 @@ class IntercomAudioEngine(
     @Volatile
     var onMicRouted: (AudioDeviceInfo?) -> Unit = {}
 
+    /**
+     * The mic setting and Android effects the recorder opens with. Release builds never change it
+     * ([CaptureSettings.FORCED_ON], today's behaviour); debug builds switch it for the capture A/B.
+     */
+    @Volatile
+    var captureSettings: CaptureSettings = CaptureSettings.FORCED_ON
+        private set
+
+    /**
+     * Debug builds: each time the recorder opens (capture thread), its audio session and a line
+     * saying what it opened with: the mic setting, each effect's phone default and what we set.
+     * Null in release builds, so nothing extra runs there.
+     */
+    @Volatile
+    var onCaptureOpened: ((audioSessionId: Int, report: String) -> Unit)? = null
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val micRoutingListener = AudioRouting.OnRoutingChangedListener { routing -> onMicRouted(routing.routedDevice) }
     private var playbackThread: Thread? = null
@@ -207,6 +223,13 @@ class IntercomAudioEngine(
     fun setPreferredMic(mic: AudioDeviceInfo?) {
         if (preferredMic?.id == mic?.id) return
         preferredMic = mic
+        reopenMic = true
+    }
+
+    /** Debug builds: records with [settings] from now on, reopening a running mic like [setPreferredMic]. */
+    fun setCaptureSettings(settings: CaptureSettings) {
+        if (captureSettings == settings) return
+        captureSettings = settings
         reopenMic = true
     }
 
@@ -305,22 +328,17 @@ class IntercomAudioEngine(
             AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(AudioConfig.BYTES_PER_FRAME * 4)
 
-        val recorder = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                AudioConfig.SAMPLE_RATE_HZ,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minBuf
-            )
-        } catch (_: Exception) {
-            return false
+        val settings = captureSettings
+        val report = if (onCaptureOpened != null) StringBuilder() else null
+        var source = settings.source
+        var recorder = openRecorder(source.androidSource, minBuf)
+        if (recorder == null && source != MicSource.VOICE_COMMUNICATION) {
+            // Debug A/B only: a phone that refuses this mic setting falls back instead of going silent.
+            report?.append("${source.key} refused, fell back; ")
+            source = MicSource.VOICE_COMMUNICATION
+            recorder = openRecorder(source.androidSource, minBuf)
         }
-
-        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-            recorder.release()
-            return false
-        }
+        if (recorder == null) return false
 
         synchronized(recorderLock) {
             if (!running.get() || pausedForCall.get()) {
@@ -328,13 +346,15 @@ class IntercomAudioEngine(
                 return false
             }
             audioRecord = recorder
-            attachEffectsLocked(recorder.audioSessionId)
+            report?.append("source=${source.key}")
+            attachEffectsLocked(recorder.audioSessionId, settings, report)
         }
 
         try {
             preferredMic?.let { mic -> runCatching { recorder.setPreferredDevice(mic) } }
             recorder.addOnRoutingChangedListener(micRoutingListener, mainHandler)
             recorder.startRecording()
+            if (report != null) onCaptureOpened?.invoke(recorder.audioSessionId, report.toString())
             // A new mic (or the same one after a call) has its own noise floor: learn it afresh.
             speech.reset()
             // Often still null right after start; the routing listener reports it when it lands.
@@ -486,27 +506,73 @@ class IntercomAudioEngine(
         riderEncoders.values.forEach { it.setBitrate(bps) }
     }
 
-    private fun attachEffectsLocked(audioSessionId: Int) {
-        try {
-            if (AcousticEchoCanceler.isAvailable()) {
-                aec = AcousticEchoCanceler.create(audioSessionId)?.apply { enabled = true }
-            }
+    /** Null if Android won't open a recorder for [source]. */
+    @SuppressLint("MissingPermission")
+    private fun openRecorder(source: Int, minBuf: Int): AudioRecord? {
+        val recorder = try {
+            AudioRecord(source, AudioConfig.SAMPLE_RATE_HZ, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
         } catch (_: Exception) {
+            return null
         }
-        try {
-            if (AutomaticGainControl.isAvailable()) {
-                agc = AutomaticGainControl.create(audioSessionId)?.apply { enabled = true }
-            }
-        } catch (_: Exception) {
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+            recorder.release()
+            return null
         }
-        try {
-            // Takes out steady noise (fans, wind roar, engine hum) before the speech detector (docs/adr/0004).
-            if (NoiseSuppressor.isAvailable()) {
-                ns = NoiseSuppressor.create(audioSessionId)?.apply { enabled = true }
-            }
-        } catch (_: Exception) {
+        return recorder
+    }
+
+    /**
+     * Applies [settings] to Android's three capture effects. Creating an effect takes control of
+     * the phone's own copy (docs: the app's priority beats the platform's), so "phone default"
+     * creates nothing. When [report] is wanted (debug builds), a phone-default effect is created
+     * just long enough to read its default, then released, which hands control back.
+     */
+    private fun attachEffectsLocked(audioSessionId: Int, settings: CaptureSettings, report: StringBuilder?) {
+        aec = attachEffect("aec", settings.echoCancelling, report, { AcousticEchoCanceler.isAvailable() }) {
+            AcousticEchoCanceler.create(audioSessionId)
+        }
+        agc = attachEffect("agc", settings.automaticGain, report, { AutomaticGainControl.isAvailable() }) {
+            AutomaticGainControl.create(audioSessionId)
+        }
+        // Takes out steady noise (fans, wind roar, engine hum) before the speech detector (docs/adr/0004).
+        ns = attachEffect("ns", settings.noiseSuppression, report, { NoiseSuppressor.isAvailable() }) {
+            NoiseSuppressor.create(audioSessionId)
         }
     }
+
+    private fun <T : AudioEffect> attachEffect(
+        name: String,
+        choice: EffectChoice,
+        report: StringBuilder?,
+        isAvailable: () -> Boolean,
+        create: () -> T?
+    ): T? {
+        if (choice == EffectChoice.PHONE_DEFAULT && report == null) return null
+        if (runCatching(isAvailable).getOrDefault(false) != true) {
+            report?.append(" $name=unavailable")
+            return null
+        }
+        val effect = runCatching(create).getOrNull()
+        if (effect == null) {
+            report?.append(" $name=failed")
+            return null
+        }
+        val phoneDefault = runCatching { effect.enabled }.getOrNull()
+        if (choice == EffectChoice.PHONE_DEFAULT) {
+            runCatching { effect.release() }
+            report?.append(" $name(${effect.label()} default=$phoneDefault)=left")
+            return null
+        }
+        runCatching { effect.enabled = choice == EffectChoice.ON }
+        report?.append(
+            " $name(${effect.label()} default=$phoneDefault)=${runCatching { effect.enabled }.getOrNull()}" +
+                " control=${runCatching { effect.hasControl() }.getOrNull()}"
+        )
+        return effect
+    }
+
+    private fun AudioEffect.label(): String =
+        runCatching { descriptor.let { "${it.name}/${it.implementor}" } }.getOrDefault("?")
 
     private fun unblockRecorder() {
         synchronized(recorderLock) {

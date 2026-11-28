@@ -132,6 +132,7 @@ class RideVoice(
         if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             engine.onSpeechWindow = { window -> Log.d(SPEECH_LOG_TAG, window.toString()) }
             keepMicClipsForDebugging(context)
+            CaptureDebugTools(context, engine, headset).install() // tickets 15 and 16
         }
         scope.launch { headset.preferredMic.collect { engine.setPreferredMic(it) } }
         // A phone playing through its speaker hears the music in its own mic, so its voice mustn't

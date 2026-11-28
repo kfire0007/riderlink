@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,6 +88,7 @@ class HeadsetRouteManager(context: Context) {
             val connected = state == AudioManager.SCO_AUDIO_STATE_CONNECTED
             if (connected == legacyScoConnected) return
             legacyScoConnected = connected
+            if (connected) reopenWatch?.back("SCO audio connected")
             // The SCO mic is listed once the link is up; pick it now instead of waiting for a retry.
             if (started && !suspendedForCall) updateBestRoute(isRetry = true)
         }
@@ -148,6 +150,9 @@ class HeadsetRouteManager(context: Context) {
         started = false
         suspendedForCall = false
         routeHandler.removeCallbacks(retryRoute)
+        holdRouteForReopen = false
+        reopenWatch?.stopListening()
+        reopenWatch = null
         try {
             audioManager.unregisterAudioDeviceCallback(deviceCallback)
         } catch (_: Exception) {
@@ -178,7 +183,98 @@ class HeadsetRouteManager(context: Context) {
         }
     }
 
+    // --- Debug builds: reopen the headset's call audio (Telephone band test, ticket 16) ------------
+
+    /** While a debug reopen waits out its gap, nothing may set the route again. */
+    private var holdRouteForReopen = false
+
+    /** The reopen in progress, waiting for the headset's call audio to come back. */
+    private var reopenWatch: ReopenWatch? = null
+
+    private inner class ReopenWatch(val startedAt: Long, val log: (String) -> Unit) {
+        private var listener: Any? = null
+
+        fun listenForDevice() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+            val l = AudioManager.OnCommunicationDeviceChangedListener { device ->
+                if (device != null && HeadsetMic.isBluetoothHeadset(device.type)) {
+                    back("call device is ${device.displayName() ?: "the headset"} again")
+                }
+            }
+            listener = l
+            runCatching { audioManager.addOnCommunicationDeviceChangedListener({ routeHandler.post(it) }, l) }
+        }
+
+        fun back(what: String) {
+            if (reopenWatch !== this) return
+            reopenWatch = null
+            log("reopen: $what after ${SystemClock.elapsedRealtime() - startedAt} ms")
+            stopListening()
+        }
+
+        fun stopListening() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+            val l = listener as? AudioManager.OnCommunicationDeviceChangedListener ?: return
+            listener = null
+            runCatching { audioManager.removeOnCommunicationDeviceChangedListener(l) }
+        }
+    }
+
+    /**
+     * Debug builds only: releases the Bluetooth headset's call audio, waits [gapMs], and asks for it
+     * again, so the phone negotiates the codec afresh (ticket 16). Logs each step and how long the
+     * call audio took to come back. Does nothing without a Bluetooth headset on the call route.
+     */
+    fun reopenCallAudioForDebug(gapMs: Long, log: (String) -> Unit) {
+        routeHandler.post {
+            if (!started || suspendedForCall) {
+                log("reopen: no ride audio running")
+                return@post
+            }
+            if (holdRouteForReopen) {
+                log("reopen: already reopening")
+                return@post
+            }
+            val onBluetooth = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                audioManager.communicationDevice?.let { HeadsetMic.isBluetoothHeadset(it.type) } == true
+            } else {
+                legacyScoRequested
+            }
+            if (!onBluetooth) {
+                log("reopen: the call audio isn't on a Bluetooth headset")
+                return@post
+            }
+            reopenWatch?.stopListening()
+            val watch = ReopenWatch(SystemClock.elapsedRealtime(), log)
+            reopenWatch = watch
+            holdRouteForReopen = true
+            routeHandler.removeCallbacks(retryRoute)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching { audioManager.clearCommunicationDevice() }
+            } else {
+                stopLegacySco()
+            }
+            log("reopen: released the headset's call audio; asking again in $gapMs ms")
+            routeHandler.postDelayed({
+                holdRouteForReopen = false
+                if (!started || suspendedForCall) return@postDelayed
+                watch.listenForDevice()
+                updateBestRoute()
+                log("reopen: asked for the headset's call audio again")
+                // Give up on the stopwatch after a while; the mic routed lines still tell the story.
+                routeHandler.postDelayed({
+                    if (reopenWatch === watch) {
+                        reopenWatch = null
+                        watch.stopListening()
+                        log("reopen: call audio not confirmed back within $REOPEN_WATCH_MS ms")
+                    }
+                }, REOPEN_WATCH_MS)
+            }, gapMs)
+        }
+    }
+
     private fun updateBestRoute(isRetry: Boolean = false) {
+        if (holdRouteForReopen) return
         routeHandler.removeCallbacks(retryRoute)
         retryScheduledThisPass = false
         if (!isRetry) routeRetries = 0
@@ -342,5 +438,6 @@ class HeadsetRouteManager(context: Context) {
     private companion object {
         const val MAX_ROUTE_RETRIES = 5
         const val ROUTE_RETRY_MS = 600L
+        const val REOPEN_WATCH_MS = 5_000L
     }
 }
