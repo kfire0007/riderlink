@@ -60,6 +60,12 @@ class SpeechDetector(
     var levelDb: Float = SILENCE_DB
         private set
 
+    /** Capture thread: whether the latest frame had a pitch, and the level it had to reach. */
+    var lastVoiced: Boolean = false
+        private set
+    var lastOpenDb: Float = SILENCE_DB
+        private set
+
     /** Whether the latest frame counts as speech (before the delay; for diagnostics). */
     @Volatile
     var speaking: Boolean = false
@@ -138,6 +144,8 @@ class SpeechDetector(
         } else {
             maxOf(floor + s.marginDb, s.minLevelDb)
         }
+        lastVoiced = voiced
+        lastOpenDb = openDb
 
         var isSpeech: Boolean
         if (open) {
@@ -330,5 +338,56 @@ class SpeechDetector(
         private const val FLOOR_BIAS_DB = 1.5f
 
         private const val FULL_SCALE_SQ = 32768.0 * 32768.0
+    }
+}
+
+/**
+ * Half a second of a [SpeechDetector]'s view, for the debug log: the floor, the loudest frame, and
+ * how many frames were loud enough, had a pitch, and counted as speech. Reused; capture thread only.
+ */
+class SpeechWindow {
+    var floorDb = SpeechDetector.SILENCE_DB
+        private set
+    var maxLevelDb = SpeechDetector.SILENCE_DB
+        private set
+    var openDb = SpeechDetector.SILENCE_DB
+        private set
+    var loudFrames = 0
+        private set
+    var voicedFrames = 0
+        private set
+    var speechFrames = 0
+        private set
+    private var frames = 0
+
+    /** Adds one frame; returns true when the window is full (read it, and it starts over next time). */
+    fun add(detector: SpeechDetector, verdict: Boolean): Boolean {
+        if (frames == FRAMES) clear()
+        val level = detector.levelDb
+        if (level > maxLevelDb) maxLevelDb = level
+        if (level >= detector.lastOpenDb) loudFrames++
+        if (detector.lastVoiced) voicedFrames++
+        if (verdict) speechFrames++
+        floorDb = detector.noiseFloorDb
+        openDb = detector.lastOpenDb
+        return ++frames == FRAMES
+    }
+
+    private fun clear() {
+        maxLevelDb = SpeechDetector.SILENCE_DB
+        loudFrames = 0
+        voicedFrames = 0
+        speechFrames = 0
+        frames = 0
+    }
+
+    override fun toString(): String = String.format(
+        java.util.Locale.US,
+        "floor %.1f open %.1f max %.1f dBFS | loud %d voiced %d speech %d of %d",
+        floorDb, openDb, maxLevelDb, loudFrames, voicedFrames, speechFrames, FRAMES
+    )
+
+    companion object {
+        const val FRAMES = 25
     }
 }

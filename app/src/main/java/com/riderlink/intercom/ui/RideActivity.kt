@@ -2,6 +2,7 @@ package com.riderlink.intercom.ui
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -65,6 +66,9 @@ class RideActivity : AppCompatActivity() {
 
         diagnosticsDrawer = LiveDiagnosticsDrawer(this, binding.diagnosticsDrawer)
         val voice = app.voice
+        // RiderLink plays voice and group music through the call volume, not the media volume:
+        // make the volume keys move that one on this screen, even between sounds.
+        volumeControlStream = AudioManager.STREAM_VOICE_CALL
 
         binding.btnCockpitCenter.setOnClickListener {
             if (voice.talkControlState.value.mode == TalkMode.HANDS_FREE) {
@@ -111,6 +115,10 @@ class RideActivity : AppCompatActivity() {
 
         binding.txtRideAlert.setOnClickListener {
             val ride = app.ride.state.value
+            if (callVolumeIsLow()) {
+                // Show Android's own call-volume slider so the rider can turn it up.
+                audioManager.adjustStreamVolume(AudioManager.STREAM_VOICE_CALL, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+            }
             if (ride.phase is RidePhase.NetworkLost || ride.phase is RidePhase.Failed) {
                 if (ride.role == RideRole.HOST) {
                     // A Host retry issues a new invitation, which only the pairing screen can show.
@@ -288,6 +296,11 @@ class RideActivity : AppCompatActivity() {
             route.isSpeakerFallback -> getString(R.string.warn_speaker_fallback)
             route.headsetHasNoMic -> getString(R.string.warn_headset_has_no_mic)
             route.usingPhoneMicWithHeadset -> getString(R.string.warn_headset_mic_not_used)
+            callVolumeIsLow() -> getString(
+                R.string.warn_call_volume_low,
+                audioManager.getStreamVolume(AudioManager.STREAM_VOICE_CALL),
+                audioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
+            )
             ride.role == RideRole.HOST && ride.links.count { it.kind == LinkKind.ANDROID } > CROWDED_AFTER_PEERS ->
                 getString(R.string.warn_group_crowded, ride.links.count { it.kind == LinkKind.ANDROID } + 1)
             else -> null
@@ -425,6 +438,14 @@ class RideActivity : AppCompatActivity() {
             .show()
     }
 
+    private val audioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
+
+    /** The call volume (what RiderLink plays at) is in the bottom 40% for the current output. */
+    private fun callVolumeIsLow(): Boolean {
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
+        return max > 0 && audioManager.getStreamVolume(AudioManager.STREAM_VOICE_CALL) * 10 < max * LOW_CALL_VOLUME_TENTHS
+    }
+
     private data class Snapshot(
         val ride: RideState,
         val stats: RideStats,
@@ -433,6 +454,9 @@ class RideActivity : AppCompatActivity() {
     )
 
     private companion object {
+        /** Below 40% of the call volume, voice and music are too quiet to hear on a ride. */
+        const val LOW_CALL_VOLUME_TENTHS = 4
+
         val MIC_SENSITIVITY_BUTTONS = mapOf(
             MicSensitivity.LOW to R.id.btnMicLow,
             MicSensitivity.NORMAL to R.id.btnMicNormal,

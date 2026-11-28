@@ -1,6 +1,8 @@
 package com.riderlink.intercom.voice
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.util.Log
 import com.riderlink.intercom.RiderProfile
 import com.riderlink.intercom.audio.ChimeType
 import com.riderlink.intercom.audio.GroupMixing
@@ -119,6 +121,10 @@ class RideVoice(
         // The mic follows the headset: the engine records from the headset's own mic and reports
         // back which mic Android really used, for the ride screen.
         engine.onMicRouted = { headset.onMicRouted(it) }
+        // Debug builds log what the speech detector hears every half second, for tuning on the road.
+        if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            engine.onSpeechWindow = { window -> Log.d(SPEECH_LOG_TAG, window.toString()) }
+        }
         scope.launch { headset.preferredMic.collect { engine.setPreferredMic(it) } }
         // A phone playing through its speaker hears the music in its own mic, so its voice mustn't
         // duck the music (docs/adr/0004): the Host just stops counting it; a Peer tells its Host.
@@ -286,5 +292,8 @@ class RideVoice(
         const val GOODBYE_CHIME_MS = 700L
 
         const val SPEAKING_REPORT_MS = 250L
+
+        /** `adb logcat -s RiderLink-Speech` shows the speech detector every half second (debug builds). */
+        const val SPEECH_LOG_TAG = "RiderLink-Speech"
     }
 }

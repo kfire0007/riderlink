@@ -149,6 +149,14 @@ class IntercomAudioEngine(
     @Volatile
     private var reopenMic = false
 
+    /**
+     * Debug builds: every [SpeechWindow.FRAMES] mic frames (0.5 s), what the speech detector heard
+     * (capture thread). Null in release builds, so it costs nothing there.
+     */
+    @Volatile
+    var onSpeechWindow: ((SpeechWindow) -> Unit)? = null
+    private val speechWindow = SpeechWindow()
+
     /** Called (on any thread) with the mic the recorder actually ended up on. */
     @Volatile
     var onMicRouted: (AudioDeviceInfo?) -> Unit = {}
@@ -338,6 +346,7 @@ class IntercomAudioEngine(
                 // The detector hands each frame back 40 ms late with its verdict, so a word starts whole.
                 val isSpeech = speech.process(txCapturePcm, txSpeechPcm, forceSpeech = isPushToTalkHeld())
                 val pass = shouldTransmit() && isSpeech
+                onSpeechWindow?.let { report -> if (speechWindow.add(speech, isSpeech)) report(speechWindow) }
 
                 if (groupMixing != null) {
                     // Hosting: the mixer sends the Host's voice inside each rider's mix-minus.
