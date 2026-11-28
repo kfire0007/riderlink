@@ -155,6 +155,10 @@ class IntercomAudioEngine(
      */
     @Volatile
     var onSpeechWindow: ((SpeechWindow) -> Unit)? = null
+
+    /** Debug builds: every raw mic frame, before the speech detector (capture thread). */
+    @Volatile
+    var onRawMicFrame: ((ShortArray) -> Unit)? = null
     private val speechWindow = SpeechWindow()
 
     /** Called (on any thread) with the mic the recorder actually ended up on. */
@@ -343,6 +347,7 @@ class IntercomAudioEngine(
                     continue
                 }
 
+                onRawMicFrame?.invoke(txCapturePcm)
                 // The detector hands each frame back 60 ms late with its verdict, so a word starts whole.
                 val isSpeech = speech.process(txCapturePcm, txSpeechPcm, forceSpeech = isPushToTalkHeld())
                 val pass = shouldTransmit() && isSpeech

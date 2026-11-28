@@ -1,12 +1,16 @@
 package com.riderlink.intercom.voice
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.util.Log
 import com.riderlink.intercom.RiderProfile
 import com.riderlink.intercom.audio.ChimeType
 import com.riderlink.intercom.audio.GroupMixing
 import com.riderlink.intercom.audio.IntercomAudioEngine
+import com.riderlink.intercom.audio.MicClipRecorder
 import com.riderlink.intercom.audio.MicSensitivity
 import com.riderlink.intercom.audio.SpeechReading
 import com.riderlink.intercom.music.HostMusicPlayer
@@ -25,7 +29,9 @@ import com.riderlink.intercom.service.PhoneCallInterruptionHandler
 import com.riderlink.intercom.service.TalkControlState
 import com.riderlink.intercom.service.TalkMode
 import com.riderlink.intercom.service.TalkModeController
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
+import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -124,6 +130,7 @@ class RideVoice(
         // Debug builds log what the speech detector hears every half second, for tuning on the road.
         if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             engine.onSpeechWindow = { window -> Log.d(SPEECH_LOG_TAG, window.toString()) }
+            keepMicClipsForDebugging(context)
         }
         scope.launch { headset.preferredMic.collect { engine.setPreferredMic(it) } }
         // A phone playing through its speaker hears the music in its own mic, so its voice mustn't
@@ -134,6 +141,43 @@ class RideVoice(
                 ride.setOnSpeaker(onSpeaker)
             }
         }
+    }
+
+    /** Debug builds: the last minute of raw mic audio, saved when a ride ends (and on request). */
+    private var micClips: MicClipRecorder? = null
+
+    /**
+     * Debug builds: keeps the last 60 s of raw mic audio, and saves it as a WAV in the app's files when
+     * the ride ends or on
+     * `adb shell am broadcast -a com.riderlink.intercom.debug.SAVE_MIC_CLIP`. Pull it with
+     * `adb exec-out run-as com.riderlink.intercom cat files/mic-clip.wav > mic-clip.wav`.
+     */
+    private fun keepMicClipsForDebugging(context: Context) {
+        val recorder = MicClipRecorder(seconds = 60)
+        micClips = recorder
+        micClipFile = File(context.filesDir, "mic-clip.wav")
+        engine.onRawMicFrame = { frame -> recorder.add(frame) }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) = saveMicClip()
+        }
+        ContextCompat.registerReceiver(
+            context.applicationContext,
+            receiver,
+            IntentFilter(SAVE_MIC_CLIP_ACTION),
+            ContextCompat.RECEIVER_EXPORTED // adb's shell sends it; debug builds only
+        )
+    }
+
+    private var micClipFile: File? = null
+
+    private fun saveMicClip() {
+        val recorder = micClips ?: return
+        val file = micClipFile ?: return
+        Thread({
+            runCatching { recorder.writeWav(file) }
+                .onSuccess { Log.i(SPEECH_LOG_TAG, "saved ${file.length()} bytes to ${file.path}") }
+                .onFailure { Log.w(SPEECH_LOG_TAG, "couldn't save the mic clip: ${it.message}") }
+        }, "RiderLink-MicClip").start()
     }
 
     /** This phone's speech detector, for the diagnostics drawer. */
@@ -249,6 +293,7 @@ class RideVoice(
     private fun stopPipeline() {
         if (!pipelineStarted) return
         pipelineStarted = false
+        saveMicClip() // debug builds: keep the ride's last minute of mic audio for analysis
         speakingReporter?.cancel()
         speakingReporter = null
         buttons.stop()
@@ -295,5 +340,7 @@ class RideVoice(
 
         /** `adb logcat -s RiderLink-Speech` shows the speech detector every half second (debug builds). */
         const val SPEECH_LOG_TAG = "RiderLink-Speech"
+
+        const val SAVE_MIC_CLIP_ACTION = "com.riderlink.intercom.debug.SAVE_MIC_CLIP"
     }
 }
