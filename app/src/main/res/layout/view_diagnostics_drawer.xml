@@ -161,6 +161,28 @@
         </LinearLayout>
     </LinearLayout>
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/diag_mic"
+            android:textColor="@color/ink_slate"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/txtDiagMic"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFeatureSettings="tnum"
+            android:textColor="@color/ink_white"
+            android:textSize="14sp" />
+    </LinearLayout>
+
     <TextView
         android:id="@+id/txtDiagBattery"
         android:layout_width="match_parent"

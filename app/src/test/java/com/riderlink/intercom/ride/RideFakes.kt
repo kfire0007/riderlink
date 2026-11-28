@@ -98,6 +98,7 @@ class FakeLink(
     val rostersSent = mutableListOf<com.riderlink.intercom.protocol.RosterSync>()
     var removedCount = 0
     val musicPrefsSent = mutableListOf<com.riderlink.intercom.music.MusicLevel>()
+    val onSpeakerSent = mutableListOf<Boolean>()
     val voiceSent = mutableListOf<ByteArray>()
     val controlsSent = mutableListOf<PeerControl>()
     var goodbyes = 0
@@ -125,8 +126,9 @@ class FakeLink(
         removedCount++
     }
 
-    override fun sendMusicPref(level: com.riderlink.intercom.music.MusicLevel) {
+    override fun sendMusicPref(level: com.riderlink.intercom.music.MusicLevel, onSpeaker: Boolean) {
         musicPrefsSent += level
+        onSpeakerSent += onSpeaker
     }
 }
 
@@ -163,7 +165,8 @@ class FakeGateway(
     /** A group Host: another rider joins this gateway as its own link. */
     fun riderJoins(id: Int, name: String): FakeLink = FakeLink(kind, id, name).also { events!!.onLinked(it) }
     fun riderLeaves(rider: FakeLink) = events!!.onGoodbye(rider)
-    fun musicPref(rider: FakeLink, level: com.riderlink.intercom.music.MusicLevel) = events!!.onMusicPref(rider, level)
+    fun musicPref(rider: FakeLink, level: com.riderlink.intercom.music.MusicLevel, onSpeaker: Boolean = false) =
+        events!!.onMusicPref(rider, level, onSpeaker)
 }
 
 class FakeDialer : HostDialer {

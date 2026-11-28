@@ -6,7 +6,6 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import android.widget.Toast
@@ -18,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.riderlink.intercom.R
 import com.riderlink.intercom.RiderLinkApp
+import com.riderlink.intercom.audio.MicSensitivity
 import com.riderlink.intercom.databinding.ActivityRideBinding
 import com.riderlink.intercom.music.MusicLevel
 import com.riderlink.intercom.music.MusicState
@@ -97,17 +97,12 @@ class RideActivity : AppCompatActivity() {
             }
         }
 
-        binding.seekWindGate.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                binding.txtWindGateValue.text = formatWindGate(progress)
-                if (fromUser) {
-                    voice.setMicGateThreshold(progress)
-                }
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
+        binding.toggleMicSensitivity.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val sensitivity = MIC_SENSITIVITY_BUTTONS.entries.firstOrNull { it.value == checkedId }?.key
+                ?: return@addOnButtonCheckedListener
+            if (voice.talkControlState.value.micSensitivity != sensitivity) voice.setMicSensitivity(sensitivity)
+        }
 
         binding.btnToggleDiagnostics.setOnClickListener {
             val root = binding.diagnosticsDrawer.root
@@ -207,7 +202,8 @@ class RideActivity : AppCompatActivity() {
                                 wifiLockHeld = app.locks.isWifiLockHeld,
                                 batteryExempt = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(this@RideActivity),
                                 jitterDepthFrames = app.voice.jitterDepthFrames,
-                                mixTickMicros = if (s.ride.role == RideRole.HOST) app.voice.mixTickMicros else 0L
+                                mixTickMicros = if (s.ride.role == RideRole.HOST) app.voice.mixTickMicros else 0L,
+                                mic = app.voice.micReading
                             )
                         )
                     }
@@ -278,10 +274,8 @@ class RideActivity : AppCompatActivity() {
         if (binding.toggleTalkMode.checkedButtonId != desiredToggleId) {
             binding.toggleTalkMode.check(desiredToggleId)
         }
-        if (binding.seekWindGate.progress != talk.micGateThresholdRms) {
-            binding.seekWindGate.progress = talk.micGateThresholdRms
-            binding.txtWindGateValue.text = formatWindGate(talk.micGateThresholdRms)
-        }
+        val sensitivityButton = MIC_SENSITIVITY_BUTTONS.getValue(talk.micSensitivity)
+        if (binding.toggleMicSensitivity.checkedButtonId != sensitivityButton) binding.toggleMicSensitivity.check(sensitivityButton)
 
         // Alert strip priority: local call > peer call > network gone > reconnecting > speaker fallback
         val alertText = when {
@@ -305,9 +299,8 @@ class RideActivity : AppCompatActivity() {
             binding.txtRideAlert.visibility = View.GONE
         }
 
-        // Center cockpit switch + wind gate visibility
+        // Center cockpit switch
         if (talk.mode == TalkMode.HANDS_FREE) {
-            binding.panelWindGate.visibility = View.VISIBLE
             if (talk.isMuted) {
                 binding.btnCockpitCenter.setBackgroundResource(R.drawable.bg_cockpit_ring_muted)
                 binding.txtCenterPrimary.setText(R.string.mic_muted)
@@ -322,7 +315,6 @@ class RideActivity : AppCompatActivity() {
                 binding.txtCenterSub.setTextColor(ContextCompat.getColor(this, R.color.ink_slate))
             }
         } else {
-            binding.panelWindGate.visibility = View.GONE
             if (talk.isPttTransmitting) {
                 binding.btnCockpitCenter.setBackgroundResource(R.drawable.bg_cockpit_ring_ptt_active)
                 binding.txtCenterPrimary.setText(R.string.ptt_active)
@@ -433,13 +425,6 @@ class RideActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun formatWindGate(rms: Int): String = when {
-        rms <= 0 -> "Off"
-        rms < 450 -> "Low ($rms)"
-        rms < 1000 -> "Medium ($rms)"
-        else -> "High ($rms)"
-    }
-
     private data class Snapshot(
         val ride: RideState,
         val stats: RideStats,
@@ -448,6 +433,12 @@ class RideActivity : AppCompatActivity() {
     )
 
     private companion object {
+        val MIC_SENSITIVITY_BUTTONS = mapOf(
+            MicSensitivity.LOW to R.id.btnMicLow,
+            MicSensitivity.NORMAL to R.id.btnMicNormal,
+            MicSensitivity.HIGH to R.id.btnMicHigh
+        )
+
         /** Above this many Android Peers the Host suggests the Wi-Fi may get crowded (spec: 6 phones is the sweet spot). */
         const val CROWDED_AFTER_PEERS = 5
 

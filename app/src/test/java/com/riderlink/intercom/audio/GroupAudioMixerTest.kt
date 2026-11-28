@@ -239,6 +239,47 @@ class GroupAudioMixerTest {
         assertEquals("Ben: Ana plus the ducked music", (1000 + ducked).toDouble(), benHears.toDouble(), 2.0)
     }
 
+    // --- Who counts as speaking (docs/adr/0004) ------------------------------------------------
+
+    @Test
+    fun aRiderOnTheirSpeaker_isHeardButDoesNotDuckTheMusic() {
+        talk("ana", 1000)
+        var benHears = 0
+        repeat(5) {
+            mixer.tick(listOf("ana", "ben"), hostOut, music = music(10_000), ducksMusic = { it != "ana" }) { r, pcm, _ ->
+                if (r == "ben") benHears = pcm[0].toInt()
+            }
+        }
+        val full = (10_000 * GroupAudioMixer.MUSIC_BASE_GAIN).toInt()
+        assertEquals("Ana plus full music", (1000 + full).toDouble(), benHears.toDouble(), 2.0)
+    }
+
+    @Test
+    fun theHostOnItsSpeaker_isHeardButDoesNotDuckTheMusic() {
+        var benHears = ShortArray(n)
+        repeat(4) {
+            mixer.submitHostMic(ShortArray(n) { 500 }, ducksMusic = false)
+            mixer.tick(listOf("ben"), hostOut, music = music(10_000)) { r, pcm, _ -> if (r == "ben") benHears = pcm.copyOf() }
+        }
+        val full = (10_000 * GroupAudioMixer.MUSIC_BASE_GAIN).toInt()
+        assertEquals((500 + full).toDouble(), benHears[n - 1].toDouble(), 2.0)
+    }
+
+    @Test
+    fun aPacketLossFade_isStillHeard_butDoesNotCountAsSpeaking() {
+        talk("ana", 1000, frames = 3) // a short talkspurt: the buffer then fades it out over a few frames
+        val talkers = ArrayList<Boolean>()
+        var lastTickHeardAna = false
+        repeat(12) {
+            var heard = false
+            mixer.tick(listOf("ana", "ben"), hostOut) { r, pcm, _ -> if (r == "ben" && pcm[0] != 0.toShort()) heard = true }
+            talkers += "ana" in mixer.recentTalkers(withinTicks = 1).second
+            if (heard) lastTickHeardAna = true
+        }
+        assertTrue(lastTickHeardAna)
+        assertEquals("only the 3 real frames count as speaking", 3, talkers.count { it })
+    }
+
     @Test
     fun limiterKeepsQuietSamplesUntouched_andIsSymmetric() {
         assertEquals(1234, GroupAudioMixer.limit(1234).toInt())

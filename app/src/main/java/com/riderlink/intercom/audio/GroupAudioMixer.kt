@@ -17,7 +17,8 @@ import kotlin.math.exp
  * group. [recentTalkers] says who spoke lately, for the roster's speaking badges.
  *
  * Group music (docs/adr/0003): when a [MusicInput] is given, its frame is ducked while anyone
- * talks and added to each rider's mix at that rider's [MusicLevel]. Riders who aren't talking share
+ * speaks (except a phone playing through its speaker, docs/adr/0004) and added to each rider's
+ * mix at that rider's [MusicLevel]. Riders who aren't talking share
  * one mix per level, so a caller encodes at most one mix per level plus one per talker.
  *
  * Threads: [onIncoming] from link receive threads, [submitHostMic] from the capture thread, and
@@ -32,6 +33,7 @@ class GroupAudioMixer<K : Any>(
     private val micLock = Any()
     private val pendingMic = ShortArray(frameSamples)
     private var pendingMicFresh = false
+    private var pendingMicDucks = true
 
     // Playback-thread scratch.
     private val mic = ShortArray(frameSamples)
@@ -55,14 +57,18 @@ class GroupAudioMixer<K : Any>(
         buffers.computeIfAbsent(key) { newBuffer() }.push(sequence, pcm, sampleCount)
     }
 
-    /** The Host's latest mic frame, or null when the Host isn't talking (muted, gated or PTT up). */
-    fun submitHostMic(pcm: ShortArray?, sampleCount: Int = frameSamples) {
+    /**
+     * The Host's latest mic frame, or null when the Host isn't speaking (muted, not speech, or PTT
+     * up). [ducksMusic] is false while the Host plays through its speaker (docs/adr/0004).
+     */
+    fun submitHostMic(pcm: ShortArray?, sampleCount: Int = frameSamples, ducksMusic: Boolean = true) {
         synchronized(micLock) {
             if (pcm == null) {
                 pendingMicFresh = false
             } else {
                 System.arraycopy(pcm, 0, pendingMic, 0, minOf(sampleCount, frameSamples))
                 pendingMicFresh = true
+                pendingMicDucks = ducksMusic
             }
         }
     }
@@ -84,15 +90,18 @@ class GroupAudioMixer<K : Any>(
         hostOut: ShortArray,
         isMuted: (K) -> Boolean = { false },
         music: MusicInput<K>? = null,
+        ducksMusic: (K) -> Boolean = { true },
         send: (rider: K, pcm: ShortArray, shareKey: Int) -> Unit
     ): Boolean {
         dropRidersNotIn(riders)
         val tickNow = ++tickCount
 
+        var micDucks = false
         val micTalking = synchronized(micLock) {
             if (pendingMicFresh) {
                 System.arraycopy(pendingMic, 0, mic, 0, frameSamples)
                 pendingMicFresh = false
+                micDucks = pendingMicDucks
                 true
             } else {
                 false
@@ -106,15 +115,21 @@ class GroupAudioMixer<K : Any>(
         }
 
         var ridersTalking = 0
+        var duckingVoices = if (micTalking && micDucks) 1 else 0
         for (rider in riders) {
             val frame = frames.getOrPut(rider) { ShortArray(frameSamples) }
-            val popped = buffers[rider]?.pop(frame) ?: false
-            if (popped) lastTalkTick[rider] = tickNow
+            val buffer = buffers[rider]
+            val popped = buffer?.pop(frame) ?: false
+            // A packet-loss fade is still mixed so a dropout sounds smooth, but only a real frame
+            // means the rider is speaking: it alone moves the badge and the ducking.
+            val live = popped && buffer?.lastPopWasLive == true
+            if (live) lastTalkTick[rider] = tickNow
             // A muted rider is still drained (and shown as speaking) but heard by nobody.
             val isTalking = popped && !isMuted(rider)
             talking[rider] = isTalking
             if (!isTalking) continue
             ridersTalking++
+            if (live && ducksMusic(rider)) duckingVoices++
             for (i in 0 until frameSamples) {
                 total[i] += frame[i]
                 everyRider[i] += frame[i]
@@ -124,8 +139,9 @@ class GroupAudioMixer<K : Any>(
         val voices = ridersTalking + if (micTalking) 1 else 0
         // The ducker follows the voices every tick, music or not, so a gap in the music (between
         // songs, a decoder hiccup) never brings it back at full volume over someone talking.
+        // A phone playing through its speaker hears the music in its own mic: it doesn't duck.
         val duckFrom = ducker.gain
-        val duckTo = ducker.next(voiceActive = voices > 0)
+        val duckTo = ducker.next(voiceActive = duckingVoices > 0)
         if (music != null) {
             // Ramp sample by sample from the last tick's gain, so ducking never clicks at frame edges.
             val step = (duckTo - duckFrom) / frameSamples

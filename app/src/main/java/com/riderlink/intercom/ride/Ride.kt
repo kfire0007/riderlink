@@ -80,6 +80,12 @@ class Ride(
     private var hostNowPlaying: String? = null
     private val musicLevels = ConcurrentHashMap<PeerLink, MusicLevel>()
 
+    /** Host: riders whose phone plays through its speaker; their voice doesn't duck the music. */
+    private val speakerLinks: MutableSet<PeerLink> = ConcurrentHashMap.newKeySet()
+
+    /** This phone plays through its speaker (no headset); a Peer tells its Host (docs/adr/0004). */
+    private var onSpeaker = false
+
     // --- Commands --------------------------------------------------------------------------
 
     /** Hosts on [kind]. Does nothing if already hosting on [kind]; retries if that ride failed. */
@@ -122,6 +128,9 @@ class Ride(
     /** Hot path, any thread: how loud [link]'s rider wants the group music. */
     fun musicLevelOf(link: PeerLink): MusicLevel = musicLevels[link] ?: MusicLevel.DEFAULT
 
+    /** Hot path, any thread: whether [link]'s rider talking ducks the music (not while on speaker). */
+    fun ducksMusic(link: PeerLink): Boolean = link !in speakerLinks
+
     /** Host, from the music player: what's playing for the group (null when paused or stopped). */
     fun setNowPlaying(title: String?) = scheduler.post {
         if (hostNowPlaying == title) return@post
@@ -132,7 +141,19 @@ class Ride(
     /** Either role: how loud this rider wants the group music. A Peer tells its Host. */
     fun setMusicLevel(level: MusicLevel) = scheduler.post {
         _musicLevel.value = level
-        if (_state.value.role == RideRole.PEER) links.keys.forEach { it.sendMusicPref(level) }
+        sendMusicPrefToHost()
+    }
+
+    /** Either role: whether this phone plays through its speaker. A Peer tells its Host. */
+    fun setOnSpeaker(onSpeaker: Boolean) = scheduler.post {
+        if (this.onSpeaker == onSpeaker) return@post
+        this.onSpeaker = onSpeaker
+        sendMusicPrefToHost()
+    }
+
+    /** Peer: tells the Host this rider's music level and whether it's on speaker (MUSIC_PREF). */
+    private fun sendMusicPrefToHost() {
+        if (_state.value.role == RideRole.PEER) links.keys.forEach { it.sendMusicPref(_musicLevel.value, onSpeaker) }
     }
 
     /** Host, from the voice side: who is talking right now (for the roster's speaking badges). */
@@ -338,6 +359,7 @@ class Ride(
         mutedLinks.clear()
         mutedSnapshot = emptySet()
         musicLevels.clear()
+        speakerLinks.clear()
         hostSpeaking = false
         speakingLinks = emptySet()
         lastSentRoster = null
@@ -351,7 +373,7 @@ class Ride(
         log("${link.kind} link ${if (existing == null) "linked" else "recovered"}")
         links[link] = existing?.copy(status = LinkStatus.LINKED) ?: RideLink(link.kind, LinkStatus.LINKED)
         if (existing == null && localOnCall) link.sendControl(PeerControl.ON_CALL)
-        if (existing == null && _state.value.role == RideRole.PEER) link.sendMusicPref(_musicLevel.value)
+        if (existing == null && _state.value.role == RideRole.PEER) link.sendMusicPref(_musicLevel.value, onSpeaker)
         publishLinks()
         val phase = _state.value.phase
         if (phase == RidePhase.WaitingForPeers || phase == RidePhase.Linking) {
@@ -380,6 +402,7 @@ class Ride(
     private fun dropLink(link: PeerLink) {
         links.remove(link)
         musicLevels.remove(link)
+        speakerLinks.remove(link)
         if (mutedLinks.remove(link)) mutedSnapshot = mutedLinks.toSet()
         speakingLinks = speakingLinks - link
         publishLinks()
@@ -521,9 +544,7 @@ class Ride(
             _stats.value = RideStats(links.keys.map { RideLinkStats(it.kind, it.stats()) })
             sendRoster(force = true)
             // MUSIC_PREF goes over UDP once per change; repeat it now and then so a lost one heals.
-            if (++statsTicks % MUSIC_PREF_RESEND_TICKS == 0 && _state.value.role == RideRole.PEER) {
-                links.keys.forEach { it.sendMusicPref(_musicLevel.value) }
-            }
+            if (++statsTicks % MUSIC_PREF_RESEND_TICKS == 0) sendMusicPrefToHost()
             startStatsTimer(myEpoch)
         }
     }
@@ -578,8 +599,10 @@ class Ride(
         override fun onRoster(link: PeerLink, roster: RosterSync, yourId: Int) =
             onScheduler(myEpoch) { this@Ride.onRoster(roster, yourId) }
 
-        override fun onMusicPref(link: PeerLink, level: MusicLevel) = onScheduler(myEpoch) {
-            if (link in links) musicLevels[link] = level
+        override fun onMusicPref(link: PeerLink, level: MusicLevel, onSpeaker: Boolean) = onScheduler(myEpoch) {
+            if (link !in links) return@onScheduler
+            musicLevels[link] = level
+            if (onSpeaker) speakerLinks.add(link) else speakerLinks.remove(link)
         }
 
         override fun onRemoved(link: PeerLink) = onScheduler(myEpoch) {

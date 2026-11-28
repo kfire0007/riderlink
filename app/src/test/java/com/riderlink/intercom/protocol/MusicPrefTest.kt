@@ -9,9 +9,20 @@ import org.junit.Test
 class MusicPrefTest {
 
     @Test
-    fun encodesMutedThenVolume() {
-        assertArrayEquals(byteArrayOf(0, 66), MusicPref(muted = false, volume = 66).encode())
-        assertArrayEquals(byteArrayOf(1, 0), MusicPref(muted = true, volume = 0).encode())
+    fun encodesMutedThenVolumeThenOnSpeaker() {
+        assertArrayEquals(byteArrayOf(0, 66, 0), MusicPref(muted = false, volume = 66).encode())
+        assertArrayEquals(byteArrayOf(1, 0, 1), MusicPref(muted = true, volume = 0, onSpeaker = true).encode())
+    }
+
+    @Test
+    fun aPeerOnItsSpeakerSaysSo_andATwoByteOneFromAnOlderPeerMeansAHeadset() {
+        val speaker = MusicPref(muted = false, volume = 33, onSpeaker = true).encode()
+        assertEquals(true, MusicPref.decode(speaker, 0, speaker.size)!!.onSpeaker)
+        val older = byteArrayOf(0, 33)
+        assertEquals(MusicPref(muted = false, volume = 33, onSpeaker = false), MusicPref.decode(older, 0, older.size))
+        // The gateway's receive buffer is longer than the packet: only [length] counts.
+        val inBigBuffer = byteArrayOf(0, 33, 1, 1)
+        assertEquals(false, MusicPref.decode(inBigBuffer, 0, 2)!!.onSpeaker)
     }
 
     @Test

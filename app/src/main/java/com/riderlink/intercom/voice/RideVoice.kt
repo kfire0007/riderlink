@@ -1,9 +1,12 @@
 package com.riderlink.intercom.voice
 
 import android.content.Context
+import com.riderlink.intercom.RiderProfile
 import com.riderlink.intercom.audio.ChimeType
 import com.riderlink.intercom.audio.GroupMixing
 import com.riderlink.intercom.audio.IntercomAudioEngine
+import com.riderlink.intercom.audio.MicSensitivity
+import com.riderlink.intercom.audio.SpeechReading
 import com.riderlink.intercom.music.HostMusicPlayer
 import com.riderlink.intercom.music.MusicLevel
 import com.riderlink.intercom.protocol.CodecId
@@ -24,6 +27,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -41,16 +46,18 @@ class RideVoice(
     private val ride: Ride,
     /** The Host's group music (docs/adr/0003); only fed to the mixer while hosting. */
     private val music: HostMusicPlayer,
+    /** Keeps this rider's Mic sensitivity across rides and restarts. */
+    private val profile: RiderProfile,
     private val scope: CoroutineScope
 ) {
-    private val talk = TalkModeController()
+    private val talk = TalkModeController(profile.micSensitivity)
     val talkControlState: StateFlow<TalkControlState> = talk.state
 
     private val engine = IntercomAudioEngine(
         // A Peer has one Link, to its Host; send the mic in whatever codec that Link agreed.
         txCodecId = { ride.voiceTargets.firstOrNull()?.codecId ?: CodecId.PCM16_16K },
         shouldTransmit = { talk.shouldTransmitMic() },
-        isBypassNoiseGate = {
+        isPushToTalkHeld = {
             val s = talk.state.value
             s.mode == TalkMode.PUSH_TO_TALK && s.isPttTransmitting
         },
@@ -66,6 +73,8 @@ class RideVoice(
         override fun isMuted(rider: Any): Boolean = ride.isHostMuted(rider as PeerLink)
 
         override fun musicLevel(rider: Any): MusicLevel = ride.musicLevelOf(rider as PeerLink)
+
+        override fun ducksMusic(rider: Any): Boolean = ride.ducksMusic(rider as PeerLink)
 
         override fun send(rider: Any, bytes: ByteArray, offset: Int, length: Int, codecId: Byte) {
             ride.sendVoiceTo(rider as PeerLink, bytes, offset, length)
@@ -111,7 +120,19 @@ class RideVoice(
         // back which mic Android really used, for the ride screen.
         engine.onMicRouted = { headset.onMicRouted(it) }
         scope.launch { headset.preferredMic.collect { engine.setPreferredMic(it) } }
+        // A phone playing through its speaker hears the music in its own mic, so its voice mustn't
+        // duck the music (docs/adr/0004): the Host just stops counting it; a Peer tells its Host.
+        scope.launch {
+            headset.routeState.map { it.isSpeakerFallback }.distinctUntilChanged().collect { onSpeaker ->
+                engine.hostMicDucksMusic = !onSpeaker
+                ride.setOnSpeaker(onSpeaker)
+            }
+        }
     }
+
+    /** This phone's speech detector, for the diagnostics drawer. */
+    val micReading: SpeechReading
+        get() = engine.speech.reading()
 
     /** Hot path from the Ride: one incoming voice frame. */
     fun onVoice(link: PeerLink, codecId: Byte, sequence: Long, bytes: ByteArray, offset: Int, length: Int) {
@@ -140,9 +161,10 @@ class RideVoice(
         if (pipelineStarted) engine.playChime(if (active) ChimeType.PTT_DOWN else ChimeType.PTT_UP)
     }
 
-    fun setMicGateThreshold(rms: Int) {
-        talk.setMicGateThreshold(rms)
-        engine.setNoiseGateThreshold(rms)
+    fun setMicSensitivity(sensitivity: MicSensitivity) {
+        talk.setMicSensitivity(sensitivity)
+        profile.micSensitivity = sensitivity
+        engine.setMicSensitivity(sensitivity)
     }
 
     fun handleHardwareKeyDown(keyCode: Int, repeatCount: Int): Boolean = buttons.onKeyDown(keyCode, repeatCount)
@@ -212,7 +234,7 @@ class RideVoice(
         engine.musicSource = if (role == RideRole.HOST) music else null
         if (role == RideRole.HOST) startSpeakingReporter()
         headset.start()
-        engine.setNoiseGateThreshold(talk.state.value.micGateThresholdRms)
+        engine.setMicSensitivity(talk.state.value.micSensitivity)
         engine.start()
         callHandler.start()
         buttons.start()

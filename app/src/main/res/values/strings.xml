@@ -57,7 +57,10 @@
     <string name="ptt_idle_sub">Screen, Vol Down, or headset</string>
     <string name="ptt_active">Transmitting</string>
     <string name="ptt_active_sub">Release to stop</string>
-    <string name="wind_gate_label">Wind gate</string>
+    <string name="mic_sensitivity_label">Mic sensitivity (Low ignores more noise; High catches a quiet voice)</string>
+    <string name="mic_sensitivity_low">Low</string>
+    <string name="mic_sensitivity_normal">Normal</string>
+    <string name="mic_sensitivity_high">High</string>
     <string name="diagnostics_button">Diagnostics</string>
     <string name="end_ride_button">End ride</string>
 
@@ -71,6 +74,7 @@
     <string name="diag_rtt">RTT latency</string>
     <string name="diag_loss">Packet loss</string>
     <string name="diag_route">Audio route</string>
+    <string name="diag_mic">Mic (noise floor · voice · speaking)</string>
     <string name="diag_transport">Transport</string>
     <string name="diag_jitter">Jitter buffer</string>
     <string name="diag_locks">Wake &amp; Wi-Fi locks</string>

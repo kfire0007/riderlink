@@ -146,6 +146,19 @@ class RideRosterTest {
     }
 
     @Test
+    fun aRiderOnItsSpeaker_doesNotDuckTheMusic_untilItPutsAHeadsetOn() {
+        val (ana, ben) = hostWith(1 to "Ana", 2 to "Ben")
+        assertTrue(ride.ducksMusic(ana))
+
+        android.musicPref(ana, com.riderlink.intercom.music.MusicLevel.LOW, onSpeaker = true); drain()
+        assertFalse(ride.ducksMusic(ana))
+        assertTrue(ride.ducksMusic(ben))
+
+        android.musicPref(ana, com.riderlink.intercom.music.MusicLevel.LOW, onSpeaker = false); drain()
+        assertTrue(ride.ducksMusic(ana))
+    }
+
+    @Test
     fun nowPlayingShowsForTheHost_andTravelsInTheRoster() {
         val (ana) = hostWith(1 to "Ana")
 
@@ -177,6 +190,21 @@ class RideRosterTest {
         repeat(Ride.MUSIC_PREF_RESEND_TICKS) { scheduler.advanceBy(Ride.STATS_INTERVAL_MS) }
         assertTrue("resent within ${Ride.MUSIC_PREF_RESEND_TICKS} s", dialer.link.musicPrefsSent.size > afterLink)
         assertEquals(com.riderlink.intercom.music.MusicLevel.LOW, dialer.link.musicPrefsSent.last())
+    }
+
+    @Test
+    fun aPeerTellsItsHostWhenItGoesOnSpeaker_andWhenItStops() {
+        joinAndLink()
+        assertEquals(false, dialer.link.onSpeakerSent.last())
+
+        ride.setOnSpeaker(true); drain()
+        assertEquals(true, dialer.link.onSpeakerSent.last())
+        val sent = dialer.link.onSpeakerSent.size
+        ride.setOnSpeaker(true); drain()
+        assertEquals("no repeat for no change", sent, dialer.link.onSpeakerSent.size)
+
+        ride.setOnSpeaker(false); drain()
+        assertEquals(false, dialer.link.onSpeakerSent.last())
     }
 
     @Test

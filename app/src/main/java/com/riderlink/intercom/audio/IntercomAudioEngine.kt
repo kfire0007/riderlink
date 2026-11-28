@@ -10,6 +10,7 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -19,7 +20,7 @@ import com.riderlink.intercom.protocol.CodecId
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Full-duplex 16 kHz mono 16-bit PCM engine with hardware AEC/AGC, noise gate,
+ * Full-duplex 16 kHz mono 16-bit PCM engine with hardware AEC/AGC/noise suppression, a speech detector,
  * adaptive jitter buffer, in-ear chimes, and polite Google Maps/Waze coexistence.
  */
 /** How a Host's engine reaches its riders when it mixes for a group (docs/adr/0002). */
@@ -36,6 +37,12 @@ interface GroupMixing {
     /** How loud [rider] wants the group music (hot path, playback thread). */
     fun musicLevel(rider: Any): MusicLevel = MusicLevel.DEFAULT
 
+    /**
+     * Whether [rider] talking ducks the group music: false while that rider's phone plays through
+     * its speaker, because its mic hears the music too (docs/adr/0004). Hot path, playback thread.
+     */
+    fun ducksMusic(rider: Any): Boolean = true
+
     /** Sends one encoded mix-minus frame to [rider] (hot path, playback thread; never blocks). */
     fun send(rider: Any, bytes: ByteArray, offset: Int, length: Int, codecId: Byte)
 }
@@ -44,11 +51,13 @@ class IntercomAudioEngine(
     /** The codec a Peer's mic is sent in (its Link's agreed codec). Unused while hosting. */
     private val txCodecId: () -> Byte = { CodecId.PCM16_16K },
     private val shouldTransmit: () -> Boolean,
-    private val isBypassNoiseGate: () -> Boolean,
+    /** Push-to-talk is held: everything the mic hears counts as speech. */
+    private val isPushToTalkHeld: () -> Boolean,
     private val onEncodedFrame: (bytes: ByteArray, offset: Int, length: Int, codecId: Byte) -> Unit
 ) {
     private val codec: AudioCodec = Pcm16Codec()
-    val noiseGate = NoiseGateProcessor()
+    /** Decides when this phone's rider is speaking (docs/adr/0004); readable for diagnostics. */
+    val speech = SpeechDetector()
     val jitterBuffer = JitterBuffer()
     val chimePlayer = InEarChimePlayer()
 
@@ -104,6 +113,11 @@ class IntercomAudioEngine(
         groupMixing?.musicLevel(rider) ?: MusicLevel.OFF
     }
     private val isRiderMuted: (Any) -> Boolean = { rider -> groupMixing?.isMuted(rider) == true }
+    private val riderDucksMusic: (Any) -> Boolean = { rider -> groupMixing?.ducksMusic(rider) != false }
+
+    /** While hosting: whether the Host talking ducks the music (false while it plays through its speaker). */
+    @Volatile
+    var hostMicDucksMusic: Boolean = true
 
     /** Rolling mix-tick cost while hosting, for diagnostics and field checks. */
     @Volatile
@@ -111,6 +125,7 @@ class IntercomAudioEngine(
         private set
 
     private val txCapturePcm = ShortArray(AudioConfig.SAMPLES_PER_FRAME)
+    private val txSpeechPcm = ShortArray(AudioConfig.SAMPLES_PER_FRAME)
     private val txEncodedBytes = ByteArray(AudioConfig.BYTES_PER_FRAME)
     private val rxDecodePcm = ShortArray(AudioConfig.SAMPLES_PER_FRAME)
     private val rxPlayPcm = ShortArray(AudioConfig.SAMPLES_PER_FRAME)
@@ -122,6 +137,7 @@ class IntercomAudioEngine(
     private var audioTrack: AudioTrack? = null
     private var aec: AcousticEchoCanceler? = null
     private var agc: AutomaticGainControl? = null
+    private var ns: NoiseSuppressor? = null
 
     private var captureThread: Thread? = null
 
@@ -145,7 +161,6 @@ class IntercomAudioEngine(
         if (!running.compareAndSet(false, true)) return
         pausedForCall.set(false)
         jitterBuffer.reset()
-        noiseGate.reset()
         startAudioThreads()
     }
 
@@ -213,8 +228,8 @@ class IntercomAudioEngine(
         chimePlayer.enqueue(type)
     }
 
-    fun setNoiseGateThreshold(rms: Int) {
-        noiseGate.thresholdRms = rms.coerceAtLeast(0)
+    fun setMicSensitivity(sensitivity: MicSensitivity) {
+        speech.sensitivity = sensitivity
     }
 
     private fun startAudioThreads() {
@@ -308,6 +323,8 @@ class IntercomAudioEngine(
             preferredMic?.let { mic -> runCatching { recorder.setPreferredDevice(mic) } }
             recorder.addOnRoutingChangedListener(micRoutingListener, mainHandler)
             recorder.startRecording()
+            // A new mic (or the same one after a call) has its own noise floor: learn it afresh.
+            speech.reset()
             // Often still null right after start; the routing listener reports it when it lands.
             recorder.routedDevice?.let { onMicRouted(it) }
             while (captureActive()) {
@@ -318,16 +335,16 @@ class IntercomAudioEngine(
                     continue
                 }
 
-                val pass = shouldTransmit() && (
-                    isBypassNoiseGate() || noiseGate.process(txCapturePcm, AudioConfig.SAMPLES_PER_FRAME)
-                    )
+                // The detector hands each frame back 40 ms late with its verdict, so a word starts whole.
+                val isSpeech = speech.process(txCapturePcm, txSpeechPcm, forceSpeech = isPushToTalkHeld())
+                val pass = shouldTransmit() && isSpeech
 
                 if (groupMixing != null) {
                     // Hosting: the mixer sends the Host's voice inside each rider's mix-minus.
-                    groupMixer.submitHostMic(if (pass) txCapturePcm else null)
+                    groupMixer.submitHostMic(if (pass) txSpeechPcm else null, ducksMusic = hostMicDucksMusic)
                 } else if (pass) {
                     val tx = if (txCodecId() == CodecId.OPUS) micOpus else codec
-                    val encodedLen = tx.encode(txCapturePcm, AudioConfig.SAMPLES_PER_FRAME, txEncodedBytes, 0)
+                    val encodedLen = tx.encode(txSpeechPcm, AudioConfig.SAMPLES_PER_FRAME, txEncodedBytes, 0)
                     if (encodedLen > 0) onEncodedFrame(txEncodedBytes, 0, encodedLen, tx.codecId)
                 }
             }
@@ -398,7 +415,7 @@ class IntercomAudioEngine(
                     }
                     ticksWithoutMusic = if (music != null) 0 else (ticksWithoutMusic + 1).coerceAtMost(MUSIC_BITRATE_HOLD_TICKS)
                     useMusicBitrate(ticksWithoutMusic < MUSIC_BITRATE_HOLD_TICKS)
-                    groupMixer.tick(mixing.riders(), rxPlayPcm, isRiderMuted, music) { rider, pcm, shareKey ->
+                    groupMixer.tick(mixing.riders(), rxPlayPcm, isRiderMuted, music, riderDucksMusic) { rider, pcm, shareKey ->
                         sendMix(mixing, rider, pcm, shareKey)
                     }
                     lastMixTickMicros = (System.nanoTime() - tickStart) / 1_000L
@@ -468,6 +485,13 @@ class IntercomAudioEngine(
             }
         } catch (_: Exception) {
         }
+        try {
+            // Takes out steady noise (fans, wind roar, engine hum) before the speech detector (docs/adr/0004).
+            if (NoiseSuppressor.isAvailable()) {
+                ns = NoiseSuppressor.create(audioSessionId)?.apply { enabled = true }
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun unblockRecorder() {
@@ -490,6 +514,7 @@ class IntercomAudioEngine(
         val rec: AudioRecord?
         val aecLocal: AcousticEchoCanceler?
         val agcLocal: AutomaticGainControl?
+        val nsLocal: NoiseSuppressor?
         synchronized(recorderLock) {
             if (owner != null && audioRecord !== owner) {
                 // Already released by a stop; just make sure this one is gone too.
@@ -501,6 +526,8 @@ class IntercomAudioEngine(
             aec = null
             agcLocal = agc
             agc = null
+            nsLocal = ns
+            ns = null
             rec = audioRecord
             audioRecord = null
         }
@@ -511,6 +538,10 @@ class IntercomAudioEngine(
         }
         try {
             agcLocal?.release()
+        } catch (_: Exception) {
+        }
+        try {
+            nsLocal?.release()
         } catch (_: Exception) {
         }
         if (rec == null) return

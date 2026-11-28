@@ -108,6 +108,14 @@ _Avoid_: Stopping, disconnecting
 Whatever a **Rider** wears to hear the **Ride**: Bluetooth earbuds, a helmet headset, or wired or USB-C earphones. Most have their own mic, and the voice is recorded from it.
 _Avoid_: Earphones, headphones, earbuds (except for a specific product)
 
+**Speaking**:
+A **Rider** whose phone's speech detector says they are talking right now. Only then is their voice sent, does it duck the group music, and does the **Roster** show them speaking.
+_Avoid_: Voice activity, gate open, talking (in code)
+
+**Mic sensitivity**:
+How easily a **Rider**'s voice counts as **Speaking**: Low, Normal or High. Kept on each phone.
+_Avoid_: Wind gate, threshold, gate level
+
 **Headphones**:
 A **Headset** with no mic of its own, so the voice comes from the phone's mic.
 _Avoid_: Plain earphones

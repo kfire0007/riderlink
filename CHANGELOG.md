@@ -14,6 +14,15 @@ All notable changes to **RiderLink** are documented here.
 - **Now playing:** every rider sees the song title on the ride screen. It rides along in `ROSTER_SYNC` as an optional trailer that older apps ignore.
 - While music plays the Host sends Opus at 40 kbps instead of 24, for radio-quality music at 16 kHz.
 
+### Changed (speech detection, [ADR 0004](docs/adr/0004-speech-detection-on-each-sender.md))
+- **Only speech is sent.** Each phone, and the Safari page, now runs a speech detector instead of the old noise gate. Room noise, fans, breathing, rustling, taps and wind no longer reach the other riders, no longer duck the music, and no longer show you as "speaking".
+- **Mic sensitivity (Low / Normal / High) replaces the Wind gate slider.** It's remembered on each phone and shown in Push-to-talk mode too.
+- Android's noise suppressor is switched on where the phone has it.
+- Voice reaches the others 40 ms later than before, so that the first syllable of a sentence isn't cut off.
+- A phone playing through its speaker no longer ducks the music: its mic hears the music itself. Peers tell the Host in a third `MUSIC_PREF` byte.
+- The diagnostics drawer shows your mic's noise floor, voice level and whether it counts as speaking.
+- Riders still on v0.2 keep the old gate until they update.
+
 ## [0.2.0] - 2026-11-28
 ### Added (Phase 2 Milestone 1: group intercom)
 - **Group rides:**

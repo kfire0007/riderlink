@@ -96,11 +96,19 @@ class JitterBuffer(
     }
 
     /**
+     * Whether the last [pop] gave a real frame from the sender, not a packet-loss fade. Only real
+     * frames mean someone is speaking (ducking, the speaking badge). Read on the popping thread.
+     */
+    var lastPopWasLive: Boolean = false
+        private set
+
+    /**
      * Pops the next 20 ms frame into [outSamples].
      * Returns true if audio (live or PLC fade) was written, false if still priming or silent.
      */
     fun pop(outSamples: ShortArray): Boolean {
         synchronized(lock) {
+            lastPopWasLive = false
             if (!primed) {
                 outSamples.fill(0, 0, minOf(outSamples.size, frameSamples))
                 return false
@@ -114,6 +122,7 @@ class JitterBuffer(
                 hasLastGoodFrame = true
                 consecutivePlcFrames = 0
                 nextPlaySeq++
+                lastPopWasLive = true
                 return true
             }
 

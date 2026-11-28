@@ -22,7 +22,7 @@
 - **Rider Names & Live Group Roster (new in v0.2.0):** Pick a rider name once; the ride screen lists everyone with *speaking*, *reconnecting*, *on a call* and *muted* badges, the same on every phone. The host can **mute** or **remove** a rider.
 - **1-Scan Offline QR Pairing:** Rider creates a private local Wi-Fi link; passenger scans the QR code offline (with automatic 1st-attempt retry and 1-tap Wi-Fi Settings fallback).
 - **Manual Wi-Fi / Hotspot Fallback:** Works on any phone hotspot or shared local Wi-Fi using Host IP, Port, and a 4-digit session code.
-- **Hands-Free + Adjustable Wind Gate + Push-to-Talk (PTT):** Full-duplex open mic by default with one-tap Mute, adjustable RMS wind gate slider, or hold-to-talk PTT (screen button, Volume Down, or headset media button).
+- **Hands-Free + Mic Sensitivity + Push-to-Talk (PTT):** Full-duplex open mic by default with one-tap Mute, a speech detector that sends only your voice (Low / Normal / High sensitivity), or hold-to-talk PTT (screen button, Volume Down, or headset media button).
 - **Automatic Headset Routing & In-Ear Chimes:** Priority routing for Bluetooth HFP/SCO → Wired/USB-C earphones → Phone speaker, with live hot-swap and synthesized status chimes (*Connected*, *Link Lost*, *Reconnected*, *Muted/Unmuted*, *PTT*, *Peer on Call*).
 - **Cellular Call Coexistence:** Automatically pauses intercom during incoming/active phone calls, alerts the peer with an in-ear chime, and auto-resumes when the call ends.
 - **Background Ride Survival:** Foreground service (`microphone|connectedDevice`) + `WakeLock` + low-latency `WifiLock` + OEM battery-exemption checklist (vivo/iQOO, realme/OPPO, Xiaomi, Samsung).

@@ -7,11 +7,6 @@ object AudioConfig {
     const val BYTES_PER_FRAME: Int = 640
 }
 
-interface AudioProcessor {
-    /** Processes a 20 ms 16-bit mono PCM frame in-place. Returns false if gated to silence. */
-    fun process(samples: ShortArray, sampleCount: Int): Boolean
-}
-
 interface AudioCodec {
     val codecId: Byte
     fun encode(pcm: ShortArray, sampleCount: Int, outBytes: ByteArray, outOffset: Int = 0): Int

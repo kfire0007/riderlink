@@ -73,7 +73,7 @@ class RiderLinkApp : Application() {
             log = { Log.i(TAG, it) }
         )
         music = HostMusicPlayer(this, log = { Log.w(TAG, it) })
-        voice = RideVoice(this, ride, music, appScope)
+        voice = RideVoice(this, ride, music, profile, appScope)
         locks = SessionLockManager(this)
         keepForegroundWhileRiding()
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) logOpusCost()

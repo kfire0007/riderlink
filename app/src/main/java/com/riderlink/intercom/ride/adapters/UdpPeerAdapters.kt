@@ -55,8 +55,8 @@ private class UdpPeerLink(private val io: Executor) : PeerLink {
         io.execute { runCatching { transport.sendControl(code) } }
     }
 
-    override fun sendMusicPref(level: MusicLevel) {
-        val payload = MusicPref(muted = level == MusicLevel.OFF, volume = level.wireVolume).encode()
+    override fun sendMusicPref(level: MusicLevel, onSpeaker: Boolean) {
+        val payload = MusicPref(muted = level == MusicLevel.OFF, volume = level.wireVolume, onSpeaker = onSpeaker).encode()
         io.execute { runCatching { transport.sendControl(ControlCode.MUSIC_PREF, payload) } }
     }
 

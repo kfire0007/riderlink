@@ -2,6 +2,7 @@ package com.riderlink.intercom
 
 import android.content.Context
 import android.os.Build
+import com.riderlink.intercom.audio.MicSensitivity
 import com.riderlink.intercom.protocol.JoinRequest
 import java.security.SecureRandom
 
@@ -30,6 +31,13 @@ class RiderProfile(context: Context) {
             return key
         }
 
+    /** How easily this rider's voice counts as speaking (docs/adr/0004); kept on this phone. */
+    var micSensitivity: MicSensitivity
+        get() = prefs.getString(KEY_MIC_SENSITIVITY, null)
+            ?.let { saved -> MicSensitivity.entries.firstOrNull { it.name == saved } }
+            ?: MicSensitivity.DEFAULT
+        set(value) = prefs.edit().putString(KEY_MIC_SENSITIVITY, value.name).apply()
+
     fun joinRequest(): JoinRequest =
         JoinRequest(displayName, JoinRequest.FLAG_ANDROID or JoinRequest.FLAG_OPUS, riderKey)
 
@@ -39,5 +47,6 @@ class RiderProfile(context: Context) {
         const val PREFS = "riderlink_profile"
         const val KEY_NAME = "display_name"
         const val KEY_RIDER_KEY = "rider_key"
+        const val KEY_MIC_SENSITIVITY = "mic_sensitivity"
     }
 }

@@ -199,9 +199,9 @@
                 android:textColor="@color/ink_white" />
         </com.google.android.material.button.MaterialButtonToggleGroup>
 
-        <!-- WIND GATE SLIDER -->
+        <!-- MIC SENSITIVITY (docs/adr/0004): how easily this rider's voice counts as speaking -->
         <LinearLayout
-            android:id="@+id/panelWindGate"
+            android:id="@+id/panelMicSensitivity"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
@@ -209,36 +209,54 @@
             android:orientation="vertical"
             android:padding="14dp">
 
-            <LinearLayout
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:text="@string/mic_sensitivity_label"
+                android:textColor="@color/ink_white"
+                android:textSize="14sp" />
 
-                <TextView
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/toggleMicSensitivity"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                app:selectionRequired="true"
+                app:singleSelection="true">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnMicLow"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
-                    android:text="@string/wind_gate_label"
-                    android:textColor="@color/ink_white"
-                    android:textSize="14sp" />
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    android:text="@string/mic_sensitivity_low"
+                    android:textColor="@color/ink_white" />
 
-                <TextView
-                    android:id="@+id/txtWindGateValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFeatureSettings="tnum"
-                    android:text="Low (150)"
-                    android:textColor="@color/signal_amber"
-                    android:textSize="14sp" />
-            </LinearLayout>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnMicNormal"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    android:text="@string/mic_sensitivity_normal"
+                    android:textColor="@color/ink_white" />
 
-            <SeekBar
-                android:id="@+id/seekWindGate"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:max="2000"
-                android:progress="150" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnMicHigh"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    android:text="@string/mic_sensitivity_high"
+                    android:textColor="@color/ink_white" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
         </LinearLayout>
 
         <!-- GROUP MUSIC (Phase 2 M3, docs/adr/0003): the Host's player; everyone picks a level -->

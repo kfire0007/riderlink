@@ -30,32 +30,6 @@ class AudioPipelineTest {
     }
 
     @Test
-    fun noiseGateGatesSilenceAndHoldsAfterSpeech() {
-        val gate = NoiseGateProcessor(thresholdRms = 350, holdFrames = 2, enabled = true)
-        val quiet = ShortArray(AudioConfig.SAMPLES_PER_FRAME) { 50 }
-        val loud = ShortArray(AudioConfig.SAMPLES_PER_FRAME) { 1200 }
-
-        // Initially closed on quiet input
-        val q1 = quiet.copyOf()
-        assertFalse(gate.process(q1, q1.size))
-        assertTrue(q1.all { it == 0.toShort() })
-
-        // Opens on loud speech
-        val l1 = loud.copyOf()
-        assertTrue(gate.process(l1, l1.size))
-
-        // Hold window keeps gate open for 2 quiet frames
-        assertTrue(gate.process(quiet.copyOf(), quiet.size))
-        assertTrue(gate.process(quiet.copyOf(), quiet.size))
-
-        // Next quiet frame performs smooth fade-out close, then subsequent frames are gated
-        assertTrue(gate.process(quiet.copyOf(), quiet.size))
-        val gatedAgain = quiet.copyOf()
-        assertFalse(gate.process(gatedAgain, gatedAgain.size))
-        assertTrue(gatedAgain.all { it == 0.toShort() })
-    }
-
-    @Test
     fun jitterBufferReordersDropsLateAndConcealsLoss() {
         val jb = JitterBuffer(initialTargetDelayFrames = 3, maxDelayFrames = 8)
         val out = ShortArray(AudioConfig.SAMPLES_PER_FRAME)

@@ -33,7 +33,7 @@ Phase 2 is delivered in **three vertical, independently testable milestones**:
 ### 2.2 Opus Compression (`CodecId.OPUS = 0x02`)
 - **Why Opus:** Shrinks per-stream bandwidth from `256 kbps` (PCM16) to **`24–32 kbps` (voice) / `48 kbps` (music-active mix)** — reducing 6–10 rider Wi-Fi airtime by **5×–10×** and enabling in-band **Forward Error Correction (FEC)** + native Opus PLC for moving-scooter micro-dropouts.
 - **Integration:** Implement `OpusCodec : AudioCodec` behind our existing `AudioCodec` interface using native `libopus` (`Kopus` or bundled JNI), keeping `Pcm16Codec` (`0x01`) for backward compatibility and for **iPhone Safari (`:8443`)**, where the Host automatically transcodes between Opus (Android group) and 16 kHz PCM16 (Safari WebSocket).
-- **Noise Cancellation:** Software ML noise cancellation (RNNoise / WebRTC NS) remains **out of scope**; earbuds' built-in hardware mic processing + existing `NoiseGateProcessor` handle wind gating.
+- **Noise Cancellation:** Software ML noise cancellation (RNNoise / WebRTC NS) remains **out of scope**; earbuds' built-in hardware mic processing, Android's `NoiseSuppressor` and the speech detector ([ADR 0004](adr/0004-speech-detection-on-each-sender.md), which replaced `NoiseGateProcessor`) handle wind and noise.
 
 ### 2.3 Protocol Additions (Backward-Compatible 16-Byte Header)
 The fixed 16-byte big-endian header in [PacketHeader.kt](../app/src/main/java/com/riderlink/intercom/protocol/PacketHeader.kt) remains unchanged (`magic = 0x524C`, `version = 1`, `senderId`, `sessionToken`, `sequenceNumber`, `timestampMs`).
@@ -93,7 +93,7 @@ New `ControlCode` values:
 - Host `RideActivity` gains compact **Play / Pause / Next Track** controls.
 
 ### 4.2 Auto-Ducking & Per-Rider Local Music Control
-- **Auto-Ducking:** Whenever any speaker (Host or peer) has active voice energy above the gate threshold, `GroupAudioMixer` attenuates the music bed smoothly to **`~20%` (`-14 dB`)** and ramps back up over **`1000 ms`** after speech stops.
+- **Auto-Ducking:** Whenever any rider (Host or peer) is **Speaking**, as their phone's speech detector decides ([ADR 0004](adr/0004-speech-detection-on-each-sender.md): voice-band sound above the learned noise floor, lasting 60 ms, with a pitch), `GroupAudioMixer` attenuates the music bed smoothly to **`~20%` (`-14 dB`)** and ramps back up over **`1000 ms`** after speech stops. A phone playing through its speaker doesn't duck the music (its mic hears it).
 - **Per-Rider Controls (Zero Extra Wi-Fi Traffic):** Each rider has a **Music Mute** button and **Music Volume** slider (`0–100%`) in `RideActivity`. Changes send a tiny `MUSIC_PREF` control packet to the Host, which scales music in that rider's personalized mix-minus stream.
 
 ### 4.3 ~~Optional Experimental "Share App Audio" (Spotify / YouTube Music)~~ (dropped)

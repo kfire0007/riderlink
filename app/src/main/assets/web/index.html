@@ -370,12 +370,140 @@
     nextPlayTime += 0.02;
   }
 
+  // Speech detector (docs/adr/0004): the same rules and numbers as the app's SpeechDetector.kt,
+  // so a hands-free Safari rider only sends (and only ducks the music, and only shows "speaking")
+  // while actually talking. Voice-band sound must be 10 dB over the learned noise floor, last 60 ms
+  // and have a pitch; each frame goes out 40 ms late so a confirmed word starts whole.
+  function makeBiquad(highPass, cutoff, rate) {
+    const w0 = 2 * Math.PI * cutoff / rate, alpha = Math.sin(w0) / (2 * 0.7071), c = Math.cos(w0), a0 = 1 + alpha;
+    const b0 = (highPass ? (1 + c) / 2 : (1 - c) / 2) / a0;
+    const b1 = (highPass ? -(1 + c) : 1 - c) / a0;
+    const a1 = -2 * c / a0, a2 = (1 - alpha) / a0;
+    let z1 = 0, z2 = 0;
+    return {
+      next(x) { const y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b0 * x - a2 * y; return y; },
+      reset() { z1 = 0; z2 = 0; }
+    };
+  }
+
+  function makeSpeechDetector(n, rate) {
+    const ONSET = 3, ONSET_VOICED = 2, DELAY = ONSET - 1, HANGOVER = 15, LEARN_FRAMES = 50, LEARN_DB = -38;
+    const MARGIN_DB = 10, MIN_DB = -50, HOLD_DB = 4, BLOCK = 5, BLOCKS = 20, BIAS_DB = 1.5, VOICED = 0.45;
+    const SILENCE_DB = -120, FULL_SCALE_SQ = 32768 * 32768;
+    const hp = makeBiquad(true, 300, rate), lp = makeBiquad(false, 3400, rate);
+    const half = n / 2, pitch = new Float32Array(n);
+    const minLag = Math.floor(rate / 2 / 400), maxLag = Math.min(half, Math.floor(rate / 2 / 70));
+    const blockMins = new Float32Array(BLOCKS);
+    const delayed = [];
+    for (let i = 0; i <= DELAY; i++) delayed.push(new Int16Array(n));
+    const delayedSpeech = new Array(DELAY + 1).fill(false);
+    const recentVoiced = new Array(ONSET).fill(false);
+    let blocksFilled, blockIndex, framesInBlock, blockMin, quietest, framesSeen, open, hangover, run, head;
+
+    function reset() {
+      hp.reset(); lp.reset(); pitch.fill(0); blockMins.fill(0);
+      blocksFilled = 0; blockIndex = 0; framesInBlock = 0; blockMin = Infinity; quietest = Infinity;
+      framesSeen = 0; open = false; hangover = 0; run = 0; head = 0;
+      recentVoiced.fill(false); delayedSpeech.fill(false); delayed.forEach((d) => d.fill(0));
+    }
+
+    function analyse(input) {
+      pitch.copyWithin(0, half, n);
+      let sumSq = 0, pair = 0;
+      for (let i = 0; i < n; i++) {
+        const y = lp.next(hp.next(input[i]));
+        sumSq += y * y;
+        if (i % 2 === 0) pair = y; else pitch[half + (i >> 1)] = (pair + y) * 0.5;
+      }
+      return 10 * Math.log10(sumSq / n / FULL_SCALE_SQ + 1e-12);
+    }
+
+    function isVoiced() {
+      let energy = 0;
+      for (let k = half; k < n; k++) energy += pitch[k] * pitch[k];
+      if (energy <= 0) return false;
+      let best = 0;
+      for (let lag = minLag; lag <= maxLag; lag++) {
+        let corr = 0, lagEnergy = 0;
+        for (let k = half; k < n; k++) {
+          const past = pitch[k - lag];
+          corr += pitch[k] * past;
+          lagEnergy += past * past;
+        }
+        if (corr > 0 && lagEnergy > 0) best = Math.max(best, corr / Math.sqrt(energy * lagEnergy));
+      }
+      return best >= VOICED;
+    }
+
+    function currentFloor() {
+      if (blocksFilled > 0) {
+        let min = blockMin;
+        for (let i = 0; i < blocksFilled; i++) min = Math.min(min, blockMins[i]);
+        return min + BIAS_DB;
+      }
+      return quietest < Infinity ? quietest + BIAS_DB : SILENCE_DB;
+    }
+
+    function learnFloor(level) {
+      quietest = Math.min(quietest, level);
+      blockMin = Math.min(blockMin, level);
+      if (++framesInBlock === BLOCK) {
+        blockMins[blockIndex] = blockMin;
+        blockIndex = (blockIndex + 1) % BLOCKS;
+        if (blocksFilled < BLOCKS) blocksFilled++;
+        framesInBlock = 0;
+        blockMin = Infinity;
+      }
+    }
+
+    // Takes one frame, writes the frame from DELAY frames ago into output, and says if it's speech.
+    function process(input, output, forceSpeech) {
+      delayed[head].set(input);
+      const level = analyse(input), voiced = isVoiced(), floor = currentFloor();
+      const openDb = framesSeen < LEARN_FRAMES ? Math.max(LEARN_DB, floor + MARGIN_DB) : Math.max(floor + MARGIN_DB, MIN_DB);
+      let isSpeech;
+      if (open) {
+        if (level >= openDb - HOLD_DB) { hangover = HANGOVER; isSpeech = true; }
+        else if (hangover > 0) { hangover--; isSpeech = true; }
+        else { open = false; isSpeech = false; }
+      } else {
+        if (level >= openDb) { recentVoiced[run % ONSET] = voiced; run++; }
+        else { run = 0; recentVoiced.fill(false); }
+        isSpeech = run >= ONSET && recentVoiced.filter(Boolean).length >= ONSET_VOICED;
+        if (isSpeech) {
+          open = true; hangover = HANGOVER; run = 0; recentVoiced.fill(false);
+          for (let back = 1; back <= DELAY; back++) delayedSpeech[(head - back + delayed.length) % delayed.length] = true;
+        }
+      }
+      delayedSpeech[head] = isSpeech || forceSpeech;
+      learnFloor(level);
+      framesSeen++;
+      const oldest = (head + 1) % delayed.length;
+      output.set(delayed[oldest]);
+      const verdict = delayedSpeech[oldest];
+      head = oldest;
+      return verdict;
+    }
+
+    reset();
+    return { process, reset };
+  }
+
+  const speech = makeSpeechDetector(FRAME_SAMPLES, TARGET_RATE);
+  const speechPcm = new Int16Array(FRAME_SAMPLES);
+  let speechNeedsReset = true;
+
   function pushMicFloat32(input, inRate) {
     if (!shouldTransmit() || !ws || ws.readyState !== WebSocket.OPEN) {
       resamplePos = 0;
       lastSample = 0;
       frameFill = 0;
+      speechNeedsReset = true; // the mic was off: learn the room again when it comes back
       return;
+    }
+    if (speechNeedsReset) {
+      speech.reset();
+      speechNeedsReset = false;
     }
     const len = input.length;
     if (len === 0) return;
@@ -400,7 +528,8 @@
       const clamped = s < -1 ? -1 : (s > 1 ? 1 : s);
       framePcm[frameFill++] = clamped < 0 ? (clamped * 0x8000) | 0 : (clamped * 0x7FFF) | 0;
       if (frameFill === FRAME_SAMPLES) {
-        ws.send(framePcm.buffer.slice(0));
+        // Push-to-talk held: everything counts. Hands-free: only what the detector calls speech.
+        if (speech.process(framePcm, speechPcm, mode === 'ptt')) ws.send(speechPcm.buffer.slice(0));
         frameFill = 0;
       }
       pos += ratio;

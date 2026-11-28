@@ -128,7 +128,8 @@ class SafariPeerGateway(
                     }
                     "ctrl:muted" -> s.events.onControl(s, PeerControl.MUTED)
                     "ctrl:unmuted" -> s.events.onControl(s, PeerControl.UNMUTED)
-                    else -> parseMusicLevel(message)?.let { s.events.onMusicPref(s, it) }
+                    // A web page can't tell AirPods from the speaker: Safari riders count as on a headset.
+                    else -> parseMusicLevel(message)?.let { s.events.onMusicPref(s, it, onSpeaker = false) }
                 }
             }
 

@@ -251,7 +251,7 @@ class UdpGroupGateway(
                         ControlCode.GOODBYE -> depart(member, now)
                         ControlCode.MUSIC_PREF ->
                             MusicPref.decode(rxBuffer, PacketHeader.HEADER_SIZE + 1, payloadLen - 1)?.let { pref ->
-                                events.onMusicPref(member, MusicLevel.fromWire(pref.muted, pref.volume))
+                                events.onMusicPref(member, MusicLevel.fromWire(pref.muted, pref.volume), pref.onSpeaker)
                             }
                     }
                 }
