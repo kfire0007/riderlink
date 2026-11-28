@@ -9,7 +9,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +48,11 @@ data class AudioRouteState(
  * The mic follows the headset: [preferredMic] is the headset's own mic (the audio engine points
  * its recorder at it and reopens the mic when it changes), and [onMicRouted] reports the mic
  * Android actually used, so the ride screen can say when the phone's mic is still live.
+ *
+ * Threads: everything runs on its own "RiderLink-Route" thread. Asking Android for a Bluetooth
+ * route can block for most of a second while the headset connects, which froze the ride screen
+ * when it ran on the main thread. The public methods only post; [routeState] and [preferredMic]
+ * are flows anyone can read.
  */
 class HeadsetRouteManager(context: Context) {
 
@@ -62,7 +67,8 @@ class HeadsetRouteManager(context: Context) {
     /** The headset mic the recorder should use; null lets Android pick (the phone's mic). */
     val preferredMic: StateFlow<AudioDeviceInfo?> = _preferredMic.asStateFlow()
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val routeThread = HandlerThread("RiderLink-Route").apply { start() }
+    private val routeHandler = Handler(routeThread.looper)
     private var started = false
     private var suspendedForCall = false
 
@@ -97,35 +103,51 @@ class HeadsetRouteManager(context: Context) {
     }
 
     fun start() {
+        routeHandler.post { startOnRouteThread() }
+    }
+
+    fun suspendForCellularCall() {
+        routeHandler.post { suspendOnRouteThread() }
+    }
+
+    fun resumeAfterCellularCall() {
+        routeHandler.post { resumeOnRouteThread() }
+    }
+
+    fun stop() {
+        routeHandler.post { stopOnRouteThread() }
+    }
+
+    private fun startOnRouteThread() {
         if (started) return
         started = true
         suspendedForCall = false
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
+        audioManager.registerAudioDeviceCallback(deviceCallback, routeHandler)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) registerScoReceiver()
         updateBestRoute()
     }
 
-    fun suspendForCellularCall() {
+    private fun suspendOnRouteThread() {
         if (!started || suspendedForCall) return
         suspendedForCall = true
-        mainHandler.removeCallbacks(retryRoute)
+        routeHandler.removeCallbacks(retryRoute)
         clearActiveCommunicationRoute()
         audioManager.mode = AudioManager.MODE_NORMAL
     }
 
-    fun resumeAfterCellularCall() {
+    private fun resumeOnRouteThread() {
         if (!started || !suspendedForCall) return
         suspendedForCall = false
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
         updateBestRoute()
     }
 
-    fun stop() {
+    private fun stopOnRouteThread() {
         if (!started) return
         started = false
         suspendedForCall = false
-        mainHandler.removeCallbacks(retryRoute)
+        routeHandler.removeCallbacks(retryRoute)
         try {
             audioManager.unregisterAudioDeviceCallback(deviceCallback)
         } catch (_: Exception) {
@@ -151,13 +173,13 @@ class HeadsetRouteManager(context: Context) {
             },
             onHeadset = HeadsetMic.isHeadsetMic(mic.type)
         )
-        mainHandler.post {
+        routeHandler.post {
             if (started) _routeState.value = _routeState.value.copy(mic = routed)
         }
     }
 
     private fun updateBestRoute(isRetry: Boolean = false) {
-        mainHandler.removeCallbacks(retryRoute)
+        routeHandler.removeCallbacks(retryRoute)
         retryScheduledThisPass = false
         if (!isRetry) routeRetries = 0
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -173,7 +195,7 @@ class HeadsetRouteManager(context: Context) {
         if (routeRetries >= MAX_ROUTE_RETRIES) return false
         routeRetries++
         retryScheduledThisPass = true
-        mainHandler.postDelayed(retryRoute, ROUTE_RETRY_MS)
+        routeHandler.postDelayed(retryRoute, ROUTE_RETRY_MS)
         return true
     }
 
@@ -299,6 +321,8 @@ class HeadsetRouteManager(context: Context) {
             appContext,
             scoReceiver,
             IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED),
+            null,
+            routeHandler,
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         scoReceiverRegistered = true
