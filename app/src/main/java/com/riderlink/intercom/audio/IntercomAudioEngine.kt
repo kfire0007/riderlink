@@ -102,7 +102,11 @@ class IntercomAudioEngine(
     @Volatile
     private var preferredMic: AudioDeviceInfo? = null
 
-    /** Called (on the main thread) with the mic the recorder actually ended up on. */
+    /** Set when [preferredMic] changes; the capture thread reopens its recorder and clears it. */
+    @Volatile
+    private var reopenMic = false
+
+    /** Called (on any thread) with the mic the recorder actually ended up on. */
     @Volatile
     var onMicRouted: (AudioDeviceInfo?) -> Unit = {}
 
@@ -142,23 +146,14 @@ class IntercomAudioEngine(
     }
 
     /**
-     * Records from [mic] from now on (main thread). Android doesn't always move a mic that is
-     * already open when a headset connects, so a running mic is reopened, a gap of about 0.1 s.
+     * Records from [mic] from now on (any thread, returns at once). Android doesn't always move a
+     * mic that is already open when a headset connects, so the capture thread reopens a running
+     * mic after its current 20 ms read, a gap of about 0.1 s.
      */
     fun setPreferredMic(mic: AudioDeviceInfo?) {
         if (preferredMic?.id == mic?.id) return
         preferredMic = mic
-        if (!running.get() || pausedForCall.get()) return
-        val cap = captureThread ?: return
-        captureThread = null
-        cap.interrupt()
-        unblockRecorder()
-        try {
-            cap.join(500L)
-        } catch (_: InterruptedException) {
-        }
-        releaseRecorder()
-        captureThread = Thread({ runCaptureLoop() }, "RiderLink-Audio-TX").apply { start() }
+        reopenMic = true
     }
 
     /** While hosting: whether the Host and which riders spoke in the last ~300 ms. */
@@ -232,9 +227,24 @@ class IntercomAudioEngine(
         releasePlayer()
     }
 
-    @SuppressLint("MissingPermission")
+    private fun captureActive(): Boolean =
+        running.get() && !pausedForCall.get() && !Thread.currentThread().isInterrupted
+
+    /** Records until stopped; reopens the mic in place whenever [setPreferredMic] asks. */
     private fun runCaptureLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        while (captureActive()) {
+            reopenMic = false
+            if (!recordOnce()) return
+        }
+    }
+
+    /**
+     * Opens the recorder on the preferred mic and records until stopped (false) or until the
+     * preferred mic changes (true: open it again). Only ever releases its own recorder.
+     */
+    @SuppressLint("MissingPermission")
+    private fun recordOnce(): Boolean {
         val minBuf = AudioRecord.getMinBufferSize(
             AudioConfig.SAMPLE_RATE_HZ,
             AudioFormat.CHANNEL_IN_MONO,
@@ -250,18 +260,18 @@ class IntercomAudioEngine(
                 minBuf
             )
         } catch (_: Exception) {
-            return
+            return false
         }
 
         if (recorder.state != AudioRecord.STATE_INITIALIZED) {
             recorder.release()
-            return
+            return false
         }
 
         synchronized(recorderLock) {
             if (!running.get() || pausedForCall.get()) {
                 recorder.release()
-                return
+                return false
             }
             audioRecord = recorder
             attachEffectsLocked(recorder.audioSessionId)
@@ -271,9 +281,10 @@ class IntercomAudioEngine(
             preferredMic?.let { mic -> runCatching { recorder.setPreferredDevice(mic) } }
             recorder.addOnRoutingChangedListener(micRoutingListener, mainHandler)
             recorder.startRecording()
-            val routed = recorder.routedDevice
-            mainHandler.post { onMicRouted(routed) }
-            while (running.get() && !pausedForCall.get() && !Thread.currentThread().isInterrupted) {
+            // Often still null right after start; the routing listener reports it when it lands.
+            recorder.routedDevice?.let { onMicRouted(it) }
+            while (captureActive()) {
+                if (reopenMic) return true
                 val read = recorder.read(txCapturePcm, 0, AudioConfig.SAMPLES_PER_FRAME)
                 if (read != AudioConfig.SAMPLES_PER_FRAME) {
                     if (read < 0) break
@@ -295,8 +306,9 @@ class IntercomAudioEngine(
             }
         } catch (_: Exception) {
         } finally {
-            releaseRecorder()
+            releaseRecorder(owner = recorder)
         }
+        return false
     }
 
     private fun runPlaybackLoop() {
@@ -418,11 +430,21 @@ class IntercomAudioEngine(
         }
     }
 
-    private fun releaseRecorder() {
+    /**
+     * Releases the open recorder and its effects. A capture thread passes its own [owner], so a
+     * thread that outlived its stop can never release the recorder a newer thread opened.
+     */
+    private fun releaseRecorder(owner: AudioRecord? = null) {
         val rec: AudioRecord?
         val aecLocal: AcousticEchoCanceler?
         val agcLocal: AutomaticGainControl?
         synchronized(recorderLock) {
+            if (owner != null && audioRecord !== owner) {
+                // Already released by a stop; just make sure this one is gone too.
+                runCatching { owner.removeOnRoutingChangedListener(micRoutingListener) }
+                runCatching { owner.release() }
+                return
+            }
             aecLocal = aec
             aec = null
             agcLocal = agc

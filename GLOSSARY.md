@@ -93,3 +93,13 @@ _Avoid_: Busy, paused
 **Ending**:
 The short phase in which a **Ride** says goodbye to its **Peers** and releases the network, before it is over.
 _Avoid_: Stopping, disconnecting
+
+## Audio
+
+**Headset**:
+Whatever a **Rider** wears to hear the **Ride**: Bluetooth earbuds, a helmet headset, or wired or USB-C earphones. Most have their own mic, and the voice is recorded from it.
+_Avoid_: Earphones, headphones, earbuds (except for a specific product)
+
+**Headphones**:
+A **Headset** with no mic of its own, so the voice comes from the phone's mic.
+_Avoid_: Plain earphones

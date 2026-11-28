@@ -36,7 +36,9 @@ class LiveDiagnosticsDrawer(
             AudioRouteType.WIRED_HEADSET -> "Wired: ${route.deviceName}"
             AudioRouteType.PHONE_SPEAKER -> "Phone Speaker"
         }
-        binding.txtDiagRoute.text = "$output · ${route.micName}"
+        // Unknown until the recorder reports where it landed (some phones never say).
+        val micLabel = route.mic?.name ?: "mic: checking…"
+        binding.txtDiagRoute.text = "$output · $micLabel"
 
         val networkLabel = when (ride.networkKind) {
             NetworkKind.HOTSPOT -> "Hotspot"

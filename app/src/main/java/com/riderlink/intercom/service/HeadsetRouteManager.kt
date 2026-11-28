@@ -1,6 +1,9 @@
 package com.riderlink.intercom.service
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -8,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,18 +22,23 @@ enum class AudioRouteType {
     PHONE_SPEAKER
 }
 
+/** The mic the intercom is actually recording from, as Android reports it. */
+data class RoutedMic(val name: String, val onHeadset: Boolean)
+
 data class AudioRouteState(
     val routeType: AudioRouteType = AudioRouteType.PHONE_SPEAKER,
     val deviceName: String = "Phone Speaker",
     val isSpeakerFallback: Boolean = true,
-    /** The mic the intercom is actually recording from, as Android reports it. */
-    val micName: String = "Phone mic",
-    val micOnHeadset: Boolean = false,
+    /** Null until the recorder reports which mic it opened (some phones never do). */
+    val mic: RoutedMic? = null,
     /** The headset is plain headphones, so the phone's mic is the only one. */
-    val headsetHasNoMic: Boolean = false
+    val headsetHasNoMic: Boolean = false,
+    /** Still waiting for the headset's mic to show up (Bluetooth connects in steps). */
+    val micPending: Boolean = false
 ) {
-    /** A headset is in use but the voice still comes from the phone's own mic. */
-    val usingPhoneMicWithHeadset: Boolean get() = !isSpeakerFallback && !micOnHeadset
+    /** A headset with a mic is in use but the voice still comes from the phone's own mic. */
+    val usingPhoneMicWithHeadset: Boolean
+        get() = !isSpeakerFallback && !headsetHasNoMic && !micPending && mic != null && !mic.onHeadset
 }
 
 /**
@@ -42,8 +51,8 @@ data class AudioRouteState(
  */
 class HeadsetRouteManager(context: Context) {
 
-    private val audioManager =
-        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     private val _routeState = MutableStateFlow(AudioRouteState())
     val routeState: StateFlow<AudioRouteState> = _routeState.asStateFlow()
@@ -59,7 +68,23 @@ class HeadsetRouteManager(context: Context) {
 
     /** Android may refuse a route while Bluetooth is still connecting; we try again a few times. */
     private var routeRetries = 0
+    private var retryScheduledThisPass = false
     private val retryRoute = Runnable { if (started && !suspendedForCall) updateBestRoute(isRetry = true) }
+
+    /** Android 10–11: we asked for SCO, and whether its audio link is actually up. */
+    private var legacyScoRequested = false
+    private var legacyScoConnected = false
+    private var scoReceiverRegistered = false
+    private val scoReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val state = intent?.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, AudioManager.SCO_AUDIO_STATE_ERROR)
+            val connected = state == AudioManager.SCO_AUDIO_STATE_CONNECTED
+            if (connected == legacyScoConnected) return
+            legacyScoConnected = connected
+            // The SCO mic is listed once the link is up; pick it now instead of waiting for a retry.
+            if (started && !suspendedForCall) updateBestRoute(isRetry = true)
+        }
+    }
 
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
@@ -77,6 +102,7 @@ class HeadsetRouteManager(context: Context) {
         suspendedForCall = false
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
         audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) registerScoReceiver()
         updateBestRoute()
     }
 
@@ -104,28 +130,35 @@ class HeadsetRouteManager(context: Context) {
             audioManager.unregisterAudioDeviceCallback(deviceCallback)
         } catch (_: Exception) {
         }
+        unregisterScoReceiver()
         clearActiveCommunicationRoute()
         audioManager.mode = AudioManager.MODE_NORMAL
         _preferredMic.value = null
         _routeState.value = AudioRouteState()
     }
 
-    /** From the audio engine (any thread): the mic its recorder ended up on. */
+    /**
+     * From the audio engine (any thread): the mic its recorder ended up on. A null (not routed
+     * yet, or a phone that doesn't say) is ignored, so the ride screen never guesses.
+     */
     fun onMicRouted(mic: AudioDeviceInfo?) {
+        if (mic == null) return
+        val routed = RoutedMic(
+            name = if (HeadsetMic.isHeadsetMic(mic.type)) {
+                mic.displayName()?.let { "$it mic" } ?: "Headset mic"
+            } else {
+                "Phone mic"
+            },
+            onHeadset = HeadsetMic.isHeadsetMic(mic.type)
+        )
         mainHandler.post {
-            if (!started) return@post
-            val onHeadset = mic != null && HeadsetMic.isHeadsetMic(mic.type)
-            val name = when {
-                mic == null -> "Phone mic"
-                onHeadset -> mic.productName?.toString()?.takeIf { it.isNotBlank() }?.let { "$it mic" } ?: "Headset mic"
-                else -> "Phone mic"
-            }
-            _routeState.value = _routeState.value.copy(micName = name, micOnHeadset = onHeadset)
+            if (started) _routeState.value = _routeState.value.copy(mic = routed)
         }
     }
 
     private fun updateBestRoute(isRetry: Boolean = false) {
         mainHandler.removeCallbacks(retryRoute)
+        retryScheduledThisPass = false
         if (!isRetry) routeRetries = 0
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             updateRouteApi31()
@@ -134,21 +167,22 @@ class HeadsetRouteManager(context: Context) {
         }
     }
 
+    /** Looks at the route again shortly; at most once per pass and [MAX_ROUTE_RETRIES] in all. */
+    private fun scheduleRetry(): Boolean {
+        if (retryScheduledThisPass) return true
+        if (routeRetries >= MAX_ROUTE_RETRIES) return false
+        routeRetries++
+        retryScheduledThisPass = true
+        mainHandler.postDelayed(retryRoute, ROUTE_RETRY_MS)
+        return true
+    }
+
     @RequiresApi(Build.VERSION_CODES.S)
     private fun updateRouteApi31() {
         val devices = audioManager.availableCommunicationDevices
-        val btDevice = devices.firstOrNull {
-            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
-        }
-        val wiredDevice = devices.firstOrNull {
-            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-        }
-        val speakerDevice = devices.firstOrNull {
-            it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        }
+        val btDevice = devices.firstOrNull { HeadsetMic.isBluetoothHeadset(it.type) }
+        val wiredDevice = devices.firstOrNull { HeadsetMic.isWiredHeadset(it.type) }
+        val speakerDevice = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
 
         val chosen = btDevice ?: wiredDevice ?: speakerDevice
         if (chosen != null) {
@@ -158,39 +192,32 @@ class HeadsetRouteManager(context: Context) {
                 false
             }
             // Android can say yes and still not switch (Bluetooth not ready yet): check, and retry.
-            if ((!accepted || audioManager.communicationDevice?.id != chosen.id) && routeRetries < MAX_ROUTE_RETRIES) {
-                routeRetries++
-                mainHandler.postDelayed(retryRoute, ROUTE_RETRY_MS)
-            }
+            if (!accepted || audioManager.communicationDevice?.id != chosen.id) scheduleRetry()
         }
 
-        val headset = btDevice ?: wiredDevice
-        publishRoute(headset)
+        publishRoute(btDevice ?: wiredDevice)
     }
 
     @Suppress("DEPRECATION")
     private fun updateRouteLegacy() {
         val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val btDevice = outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
-        val wiredDevice = outputs.firstOrNull {
-            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-        }
+        val wiredDevice = outputs.firstOrNull { HeadsetMic.isWiredHeadset(it.type) }
 
         when {
             btDevice != null -> {
                 audioManager.isSpeakerphoneOn = false
-                try {
-                    audioManager.startBluetoothSco()
-                    audioManager.isBluetoothScoOn = true
-                } catch (_: Exception) {
+                if (!legacyScoRequested) {
+                    // Once per headset: SCO counts its clients on some versions, so no repeats.
+                    try {
+                        audioManager.startBluetoothSco()
+                        audioManager.isBluetoothScoOn = true
+                        legacyScoRequested = true
+                    } catch (_: Exception) {
+                    }
                 }
-                // SCO connects asynchronously; look again until its mic shows up.
-                if (!audioManager.isBluetoothScoOn && routeRetries < MAX_ROUTE_RETRIES) {
-                    routeRetries++
-                    mainHandler.postDelayed(retryRoute, ROUTE_RETRY_MS)
-                }
+                // SCO connects asynchronously; the receiver re-runs this once the link is up.
+                if (!legacyScoConnected) scheduleRetry()
             }
             wiredDevice != null -> {
                 stopLegacySco()
@@ -217,28 +244,27 @@ class HeadsetRouteManager(context: Context) {
             )
         }
         val mic = (pick as? HeadsetMic.Pick.Use)?.let { use -> inputs.firstOrNull { it.id == use.mic.id } }
-        if (_preferredMic.value?.id != mic?.id) _preferredMic.value = mic
-        if (headset != null && pick == HeadsetMic.Pick.PhoneDefault && routeRetries < MAX_ROUTE_RETRIES) {
-            // A Bluetooth headset's mic is often listed a moment after its speaker.
-            routeRetries++
-            mainHandler.postDelayed(retryRoute, ROUTE_RETRY_MS)
-        }
+        val micChanged = _preferredMic.value?.id != mic?.id
+        if (micChanged) _preferredMic.value = mic
+        // A Bluetooth headset's mic is often listed a moment after its speaker.
+        val waitingForMic = headset != null && pick == HeadsetMic.Pick.PhoneDefault && scheduleRetry()
 
         val previous = _routeState.value
-        val isBt = headset != null && (
-            headset.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || headset.type == HeadsetMic.TYPE_BLE_HEADSET
-            )
-        _routeState.value = when {
-            headset == null -> AudioRouteState(micName = previous.micName, micOnHeadset = previous.micOnHeadset)
-            else -> AudioRouteState(
-                routeType = if (isBt) AudioRouteType.BLUETOOTH_HEADSET else AudioRouteType.WIRED_HEADSET,
-                deviceName = headset.productName?.toString()?.takeIf { it.isNotBlank() }
-                    ?: if (isBt) "Bluetooth Headset" else "Wired Earphones",
-                isSpeakerFallback = false,
-                micName = previous.micName,
-                micOnHeadset = previous.micOnHeadset,
-                headsetHasNoMic = pick == HeadsetMic.Pick.HeadsetHasNoMic
-            )
+        // The engine reopens the mic for a new preferred mic; until it reports, we don't know.
+        val routedMic = if (micChanged) null else previous.mic
+        _routeState.value = when (headset) {
+            null -> AudioRouteState(mic = routedMic)
+            else -> {
+                val isBt = HeadsetMic.isBluetoothHeadset(headset.type)
+                AudioRouteState(
+                    routeType = if (isBt) AudioRouteType.BLUETOOTH_HEADSET else AudioRouteType.WIRED_HEADSET,
+                    deviceName = headset.displayName() ?: if (isBt) "Bluetooth Headset" else "Wired Headset",
+                    isSpeakerFallback = false,
+                    mic = routedMic,
+                    headsetHasNoMic = pick == HeadsetMic.Pick.HeadsetHasNoMic,
+                    micPending = waitingForMic
+                )
+            }
         }
     }
 
@@ -257,14 +283,37 @@ class HeadsetRouteManager(context: Context) {
 
     @Suppress("DEPRECATION")
     private fun stopLegacySco() {
+        if (!legacyScoRequested) return
+        legacyScoRequested = false
+        legacyScoConnected = false
         try {
-            if (audioManager.isBluetoothScoOn) {
-                audioManager.isBluetoothScoOn = false
-            }
+            audioManager.isBluetoothScoOn = false
             audioManager.stopBluetoothSco()
         } catch (_: Exception) {
         }
     }
+
+    private fun registerScoReceiver() {
+        if (scoReceiverRegistered) return
+        ContextCompat.registerReceiver(
+            appContext,
+            scoReceiver,
+            IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        scoReceiverRegistered = true
+    }
+
+    private fun unregisterScoReceiver() {
+        if (!scoReceiverRegistered) return
+        scoReceiverRegistered = false
+        try {
+            appContext.unregisterReceiver(scoReceiver)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun AudioDeviceInfo.displayName(): String? = productName?.toString()?.takeIf { it.isNotBlank() }
 
     private companion object {
         const val MAX_ROUTE_RETRIES = 5
