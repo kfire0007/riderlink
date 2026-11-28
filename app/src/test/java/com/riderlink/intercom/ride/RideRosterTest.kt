@@ -170,6 +170,16 @@ class RideRosterTest {
     }
 
     @Test
+    fun aPeerRepeatsItsMusicLevel_soALostPacketHeals() {
+        ride.setMusicLevel(com.riderlink.intercom.music.MusicLevel.LOW); drain()
+        joinAndLink()
+        val afterLink = dialer.link.musicPrefsSent.size
+        repeat(Ride.MUSIC_PREF_RESEND_TICKS) { scheduler.advanceBy(Ride.STATS_INTERVAL_MS) }
+        assertTrue("resent within ${Ride.MUSIC_PREF_RESEND_TICKS} s", dialer.link.musicPrefsSent.size > afterLink)
+        assertEquals(com.riderlink.intercom.music.MusicLevel.LOW, dialer.link.musicPrefsSent.last())
+    }
+
+    @Test
     fun aPeerShowsWhatTheHostIsPlaying() {
         joinAndLink()
         dialer.roster(RosterSync(1, listOf(RosterEntry(0, "Kenneth", RosterEntry.HOST)), nowPlaying = "Highway Song"), yourId = 1); drain()

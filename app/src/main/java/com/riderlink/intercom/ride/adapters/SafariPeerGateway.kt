@@ -1,5 +1,6 @@
 package com.riderlink.intercom.ride.adapters
 
+import com.riderlink.intercom.music.MusicLevel
 import com.riderlink.intercom.protocol.CodecId
 import com.riderlink.intercom.ride.LinkEvents
 import com.riderlink.intercom.ride.LinkKind
@@ -22,7 +23,8 @@ import java.security.SecureRandom
 /**
  * Host side: accepts one Safari peer through [LocalWebBridgeServer] (HTTPS page + WSS voice).
  *
- * Owns the Safari dialect: `ping:`/`pong:` heartbeats (sent every second here), `ctrl:` controls,
+ * Owns the Safari dialect: `ping:`/`pong:` heartbeats (sent every second here), `ctrl:` controls
+ * (including `ctrl:music:<OFF|LOW|MEDIUM|FULL>`, the rider's music level),
  * and a per-link voice sequence counter. A dropped WebSocket is Reconnecting; Safari's page
  * reconnects by itself and is reported as the same link recovering.
  */
@@ -126,6 +128,7 @@ class SafariPeerGateway(
                     }
                     "ctrl:muted" -> s.events.onControl(s, PeerControl.MUTED)
                     "ctrl:unmuted" -> s.events.onControl(s, PeerControl.UNMUTED)
+                    else -> parseMusicLevel(message)?.let { s.events.onMusicPref(s, it) }
                 }
             }
 
@@ -163,3 +166,12 @@ class SafariPeerGateway(
         const val PING_INTERVAL_MS = 1_000L
     }
 }
+
+/** The Safari page's `ctrl:music:<LEVEL>` message, or null for anything else. */
+internal fun parseMusicLevel(message: String): MusicLevel? {
+    if (!message.startsWith(MUSIC_CONTROL_PREFIX)) return null
+    val name = message.removePrefix(MUSIC_CONTROL_PREFIX)
+    return MusicLevel.entries.firstOrNull { it.name == name }
+}
+
+private const val MUSIC_CONTROL_PREFIX = "ctrl:music:"

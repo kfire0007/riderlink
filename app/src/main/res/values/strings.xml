@@ -107,11 +107,13 @@
     <string name="music_paused">Paused · %1$s</string>
     <string name="music_track_of">%1$s  (%2$d of %3$d)</string>
     <string name="music_add">Add music</string>
+    <string name="music_add_songs">Pick songs</string>
+    <string name="music_add_folder">Pick a folder</string>
     <string name="music_previous">Previous song</string>
     <string name="music_play">Play</string>
     <string name="music_pause">Pause</string>
     <string name="music_next">Next song</string>
-    <string name="music_level_label">Music volume for you (talking always turns it down)</string>
+    <string name="music_level_label">Music level for you (talking always turns it down)</string>
     <string name="music_level_off">Off</string>
     <string name="music_level_low">Low</string>
     <string name="music_level_medium">Medium</string>

@@ -7,6 +7,7 @@ import com.riderlink.intercom.protocol.CodecId
 import com.riderlink.intercom.protocol.ControlCode
 import com.riderlink.intercom.protocol.JoinAck
 import com.riderlink.intercom.protocol.JoinRequest
+import com.riderlink.intercom.protocol.MusicPref
 import com.riderlink.intercom.protocol.PacketHeader
 import com.riderlink.intercom.protocol.RosterSync
 import com.riderlink.intercom.protocol.SenderId
@@ -55,7 +56,7 @@ private class UdpPeerLink(private val io: Executor) : PeerLink {
     }
 
     override fun sendMusicPref(level: MusicLevel) {
-        val payload = byteArrayOf(if (level == MusicLevel.OFF) 1 else 0, level.wireVolume.toByte())
+        val payload = MusicPref(muted = level == MusicLevel.OFF, volume = level.wireVolume).encode()
         io.execute { runCatching { transport.sendControl(ControlCode.MUSIC_PREF, payload) } }
     }
 

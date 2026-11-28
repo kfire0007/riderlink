@@ -45,15 +45,15 @@ class RideActivity : AppCompatActivity() {
     private var leaving = false
     private var shownRoster: List<RosterRider>? = null
 
-    /** The Host picks songs with the system file picker; read access is kept for the queue. */
+    /**
+     * The Host picks songs, or a whole folder, with the system picker. Android's grant lasts until
+     * the phone restarts, longer than the in-memory queue, so nothing is kept beyond that.
+     */
     private val pickMusic = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty()) return@registerForActivityResult
-        for (uri in uris) {
-            runCatching {
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        }
-        app.music.add(uris)
+        if (uris.isNotEmpty()) app.music.add(uris)
+    }
+    private val pickMusicFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) app.music.addFolder(tree)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -138,8 +138,13 @@ class RideActivity : AppCompatActivity() {
 
     private fun setUpMusicCard() {
         binding.btnMusicAdd.setOnClickListener {
-            runCatching { pickMusic.launch(arrayOf("audio/*")) }
-                .onFailure { Toast.makeText(this, R.string.music_pick_failed, Toast.LENGTH_LONG).show() }
+            AlertDialog.Builder(this)
+                .setTitle(R.string.music_add)
+                .setItems(arrayOf(getString(R.string.music_add_songs), getString(R.string.music_add_folder))) { _, which ->
+                    runCatching { if (which == 0) pickMusic.launch(arrayOf("audio/*")) else pickMusicFolder.launch(null) }
+                        .onFailure { Toast.makeText(this, R.string.music_pick_failed, Toast.LENGTH_LONG).show() }
+                }
+                .show()
         }
         binding.btnMusicPlay.setOnClickListener { app.music.togglePlay() }
         binding.btnMusicNext.setOnClickListener { app.music.next() }
@@ -165,7 +170,8 @@ class RideActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    combine(app.ride.state, app.music.state, app.ride.musicLevel) { r, p, l -> renderMusic(r, p, l) }.collect {}
+                    combine(app.ride.state, app.music.state, app.ride.musicLevel, ::Triple)
+                        .collect { (ride, player, level) -> renderMusic(ride, player, level) }
                 }
                 combine(
                     app.ride.state,

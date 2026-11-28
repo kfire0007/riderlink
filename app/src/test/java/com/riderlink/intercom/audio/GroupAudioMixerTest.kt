@@ -191,6 +191,54 @@ class GroupAudioMixerTest {
         assertEquals(keys["ben"], keys["cai"])
     }
 
+    /** One tick with the Host talking (a silent mic frame still counts as talking); what Ben hears. */
+    private fun tickWithHostTalking(music: GroupAudioMixer.MusicInput<String>?): ShortArray {
+        mixer.submitHostMic(ShortArray(n))
+        val benHears = ShortArray(n)
+        mixer.tick(listOf("ben"), hostOut, music = music) { r, pcm, _ -> if (r == "ben") pcm.copyInto(benHears) }
+        return benHears
+    }
+
+    @Test
+    fun theHostTalkingAlone_ducksTheMusicToo() {
+        var benHears = ShortArray(n)
+        repeat(4) { benHears = tickWithHostTalking(music(10_000)) }
+        val ducked = 10_000 * GroupAudioMixer.MUSIC_BASE_GAIN * com.riderlink.intercom.music.MusicDucker.DUCKED_GAIN
+        assertEquals(ducked.toDouble(), benHears[n - 1].toDouble(), 2.0)
+    }
+
+    @Test
+    fun duckingRampsAcrossTheFrame_insteadOfSteppingAtItsEdge() {
+        val benHears = tickWithHostTalking(music(10_000))
+        for (i in 1 until n) assertTrue("each sample a little quieter: ${benHears.toList()}", benHears[i] < benHears[i - 1])
+        // The frame ends exactly where the ducker's gain for this tick is (1 - 0.3).
+        assertEquals((10_000 * GroupAudioMixer.MUSIC_BASE_GAIN * 0.7f).toDouble(), benHears[n - 1].toDouble(), 2.0)
+    }
+
+    @Test
+    fun aGapInTheMusic_doesNotBringItBackLoudOverATalker() {
+        repeat(4) { tickWithHostTalking(music(10_000)) } // ducked to the floor
+        tickWithHostTalking(music = null) // between songs: no music frame this tick
+        val benHears = tickWithHostTalking(music(10_000))
+        val ducked = 10_000 * GroupAudioMixer.MUSIC_BASE_GAIN * com.riderlink.intercom.music.MusicDucker.DUCKED_GAIN
+        assertEquals("still ducked after the gap", ducked.toDouble(), benHears[0].toDouble(), 2.0)
+    }
+
+    @Test
+    fun aTalkerHearsTheMusic_butNotTheirOwnVoice() {
+        talk("ana", 1000)
+        var anaHears = 0
+        var benHears = 0
+        repeat(5) {
+            mixer.tick(listOf("ana", "ben"), hostOut, music = music(10_000)) { r, pcm, _ ->
+                if (r == "ana") anaHears = pcm[0].toInt() else benHears = pcm[0].toInt()
+            }
+        }
+        val ducked = (10_000 * GroupAudioMixer.MUSIC_BASE_GAIN * com.riderlink.intercom.music.MusicDucker.DUCKED_GAIN).toInt()
+        assertEquals("Ana: the ducked music only", ducked.toDouble(), anaHears.toDouble(), 2.0)
+        assertEquals("Ben: Ana plus the ducked music", (1000 + ducked).toDouble(), benHears.toDouble(), 2.0)
+    }
+
     @Test
     fun limiterKeepsQuietSamplesUntouched_andIsSymmetric() {
         assertEquals(1234, GroupAudioMixer.limit(1234).toInt())

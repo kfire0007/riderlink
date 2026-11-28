@@ -6,6 +6,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.riderlink.intercom.audio.AudioConfig
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,14 +93,28 @@ class HostMusicPlayer(
         if (s.queue.isNotEmpty()) playIndexLocked((s.index - 1).coerceAtLeast(0))
     }
 
-    /** Pauses without losing the queue (e.g. the ride ended). */
-    fun pause() = synchronized(lock) {
-        _state.value = _state.value.copy(playing = false)
+    /**
+     * Adds every song in the folder [treeUri] (and its subfolders), sorted by name. Reads the
+     * folder on a background thread, since a big music folder takes a while to list.
+     */
+    fun addFolder(treeUri: Uri) {
+        Thread({
+            val songs = runCatching { audioFilesIn(treeUri) }
+                .onFailure { log("Music: couldn't read the folder: ${it.message}") }
+                .getOrDefault(emptyList())
+            if (songs.isEmpty()) log("Music: no songs in that folder") else add(songs)
+        }, "RiderLink-MusicFolder").apply {
+            isDaemon = true
+            start()
+        }
     }
 
-    fun clear() = synchronized(lock) {
-        stopDecoderLocked()
-        _state.value = MusicState()
+    /**
+     * The ride ended: stop decoding and let the codec go, but keep the queue and where it was.
+     * Play starts the current song again on the next ride.
+     */
+    fun stopForRideEnd() = synchronized(lock) {
+        stopLocked()
     }
 
     override fun readFrame(out: ShortArray): Boolean =
@@ -136,6 +151,8 @@ class HostMusicPlayer(
         val finished = try {
             decode(track, ring, myGeneration)
         } catch (e: Exception) {
+            // Stopped (next, previous, ride ended): the interrupt isn't a broken song.
+            if (generation != myGeneration || e is InterruptedException) return
             log("Music: couldn't play '${track.title}': ${e.message}")
             true // skip a broken file rather than stall the queue
         }
@@ -266,7 +283,7 @@ class HostMusicPlayer(
         }
     }
 
-    private fun newRing() =PcmRingBuffer(capacitySamples = AudioConfig.SAMPLE_RATE_HZ / 2)
+    private fun newRing() = PcmRingBuffer(capacitySamples = AudioConfig.SAMPLE_RATE_HZ / 2)
 
     private fun titleOf(uri: Uri): String {
         val name = runCatching {
@@ -277,7 +294,34 @@ class HostMusicPlayer(
         return name.substringBeforeLast('.').ifBlank { name }
     }
 
+    /** Audio documents under [treeUri], depth-first, each folder sorted by name. */
+    private fun audioFilesIn(treeUri: Uri): List<Uri> {
+        val songs = mutableListOf<Uri>()
+        fun walk(documentId: String, depth: Int) {
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
+            val columns = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            )
+            val entries = mutableListOf<Triple<String, String, String>>()
+            context.contentResolver.query(children, columns, null, null, null)?.use { c ->
+                while (c.moveToNext()) entries += Triple(c.getString(0), c.getString(1).orEmpty(), c.getString(2).orEmpty())
+            }
+            for ((id, _, mime) in entries.sortedBy { it.second.lowercase() }) {
+                when {
+                    mime == DocumentsContract.Document.MIME_TYPE_DIR ->
+                        if (depth < MAX_FOLDER_DEPTH) walk(id, depth + 1)
+                    mime.startsWith("audio/") -> songs += DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+                }
+            }
+        }
+        walk(DocumentsContract.getTreeDocumentId(treeUri), depth = 0)
+        return songs
+    }
+
     private companion object {
         const val TIMEOUT_US = 10_000L
+        const val MAX_FOLDER_DEPTH = 3
     }
 }
