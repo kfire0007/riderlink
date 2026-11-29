@@ -98,13 +98,11 @@ class MixEncodersTest {
     @Test
     fun theBitrateChangeReachesEveryEncoder() {
         encoders.ensure(listOf("ana"))
-        repeat(20) { encoders.submit("ana", tone(300.0)); Thread.sleep(3) }
-        waitFor("20 packets") { sent.size == 20 }
+        repeat(20) { i -> encoders.submit("ana", tone(300.0)); waitFor("packet $i") { sent.size == i + 1 } }
         val voice = sent.map { it.second }.average()
         sent.clear()
         encoders.setBitrate(OpusCodec.MUSIC_BITRATE_BPS)
-        repeat(20) { encoders.submit("ana", tone(300.0)); Thread.sleep(3) }
-        waitFor("20 more") { sent.size == 20 }
+        repeat(20) { i -> encoders.submit("ana", tone(300.0)); waitFor("packet $i") { sent.size == i + 1 } }
         val music = sent.map { it.second }.average()
         assertTrue("40 kbps packets ($music B) are bigger than 24 kbps ones ($voice B)", music > voice)
     }
