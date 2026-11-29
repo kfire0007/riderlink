@@ -41,7 +41,11 @@ data class RosterSync(
 ) {
     fun encode(): ByteArray {
         val names = entries.map { truncateUtf8(it.name, JoinRequest.MAX_NAME_BYTES) }
-        val title = nowPlaying?.let { truncateUtf8(it, MAX_TITLE_BYTES) } ?: ByteArray(0)
+        // A long title is cut to fit, with an ellipsis so the other riders can see it was cut.
+        val title = nowPlaying?.let {
+            val whole = it.toByteArray(StandardCharsets.UTF_8)
+            if (whole.size <= MAX_TITLE_BYTES) whole else truncateUtf8(it, MAX_TITLE_BYTES - ELLIPSIS.size) + ELLIPSIS
+        } ?: ByteArray(0)
         val out = ByteArray(2 + entries.size * 3 + names.sumOf { it.size } + 1 + title.size + 1)
         out[0] = version.toByte()
         out[1] = entries.size.toByte()
@@ -65,6 +69,8 @@ data class RosterSync(
         /** A group is the Host + 9 Android Peers + 1 Safari peer. */
         const val MAX_ENTRIES = 11
         const val MAX_TITLE_BYTES = 48
+
+        private val ELLIPSIS = "…".toByteArray(StandardCharsets.UTF_8)
 
         /** In the trailing host-flags byte: riders may control the group music. */
         const val FLAG_MUSIC_CONTROL = 0x01

@@ -20,18 +20,17 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnBack"
-                style="@style/Widget.RiderLink.Button.TextQuiet"
-                android:layout_width="wrap_content"
-                android:layout_height="56dp"
-                android:minWidth="64dp"
-                android:text="@string/pair_back"
-                android:textSize="15sp" />
+                style="@style/Widget.RiderLink.Button.Icon"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:contentDescription="@string/pair_back"
+                app:icon="@drawable/ic_library_back" />
 
             <TextView
                 android:id="@+id/txtPairTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="14dp"
                 android:layout_weight="1"
                 android:text="@string/pair_host_title"
                 android:textAppearance="@style/TextAppearance.RiderLink.Headline" />

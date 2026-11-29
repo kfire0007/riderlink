@@ -8,6 +8,18 @@ import org.junit.Test
 class RosterMessagesTest {
 
     @Test
+    fun aLongSongTitleIsCutWithAnEllipsis_andAShortOneIsSentWhole() {
+        val long = "Queen - Another One Bites The Dust (Remastered 2011)"
+        val sent = RosterSync.decode(RosterSync(1, emptyList(), long).encode().let { it }, 0, RosterSync(1, emptyList(), long).encode().size)!!
+        assertTrue(sent.nowPlaying!!.endsWith("…"))
+        assertTrue(sent.nowPlaying!!.toByteArray(Charsets.UTF_8).size <= RosterSync.MAX_TITLE_BYTES)
+        assertTrue(long.startsWith(sent.nowPlaying!!.dropLast(1)))
+
+        val short = "Queen - Under Pressure"
+        assertEquals(short, RosterSync.decode(RosterSync(1, emptyList(), short).encode(), 0, RosterSync(1, emptyList(), short).encode().size)!!.nowPlaying)
+    }
+
+    @Test
     fun rosterRoundTrips() {
         val roster = RosterSync(
             version = 4,

@@ -674,8 +674,8 @@ class RideActivity : AppCompatActivity() {
         val track = player.current
         val hostControls = if (hosting) View.VISIBLE else View.GONE
         binding.rowMusicTransport.visibility = if (hosting || riderControls) View.VISIBLE else View.GONE
-        binding.btnMusicShuffle.visibility = if (hosting) View.VISIBLE else View.INVISIBLE
-        binding.btnMusicRepeat.visibility = if (hosting) View.VISIBLE else View.INVISIBLE
+        binding.btnMusicShuffle.visibility = if (hosting) View.VISIBLE else View.GONE
+        binding.btnMusicRepeat.visibility = if (hosting) View.VISIBLE else View.GONE
         binding.btnMusicAdd.visibility = hostControls
         binding.btnMusicQueue.visibility = hostControls
         binding.rowMusicProgress.visibility = if (hosting && track != null) View.VISIBLE else View.GONE

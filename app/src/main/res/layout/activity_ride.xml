@@ -182,7 +182,7 @@
                 android:id="@+id/rowRecording"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="12dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:visibility="gone">
@@ -190,10 +190,10 @@
                 <TextView
                     android:id="@+id/txtRecordingBadge"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_height="40dp"
                     android:background="@drawable/bg_badge_rec"
+                    android:gravity="center_vertical"
                     android:paddingHorizontal="14dp"
-                    android:paddingVertical="8dp"
                     android:text="@string/recording_badge"
                     android:textAppearance="@style/TextAppearance.RiderLink.Value"
                     android:textColor="@color/crimson_on_container"
@@ -208,7 +208,10 @@
                     android:id="@+id/btnMarkRide"
                     style="@style/Widget.RiderLink.Button.Secondary"
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
+                    android:layout_height="40dp"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="18dp"
+                    android:textSize="14sp"
                     android:text="@string/mark_ride_button" />
             </LinearLayout>
 
@@ -256,9 +259,9 @@
 
             <!-- THE TALK SWITCH: the ring around it follows your mic level -->
             <FrameLayout
-                android:layout_width="280dp"
-                android:layout_height="280dp"
-                android:layout_marginTop="14dp">
+                android:layout_width="252dp"
+                android:layout_height="252dp"
+                android:layout_marginTop="16dp">
 
                 <com.riderlink.intercom.ui.MicLevelRing
                     android:id="@+id/micLevelRing"
@@ -267,8 +270,8 @@
 
                 <LinearLayout
                     android:id="@+id/btnCockpitCenter"
-                    android:layout_width="232dp"
-                    android:layout_height="232dp"
+                    android:layout_width="212dp"
+                    android:layout_height="212dp"
                     android:layout_gravity="center"
                     android:background="@drawable/bg_cockpit_ring_live"
                     android:clickable="true"
@@ -302,12 +305,12 @@
                 android:id="@+id/panelRoster"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="16dp"
                 android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:paddingHorizontal="16dp"
-                android:paddingTop="14dp"
-                android:paddingBottom="6dp"
+                android:paddingTop="16dp"
+                android:paddingBottom="8dp"
                 android:visibility="gone">
 
                 <TextView
@@ -330,7 +333,7 @@
                 android:id="@+id/panelMusic"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="12dp"
                 android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:padding="16dp"
@@ -351,21 +354,21 @@
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnMusicQueue"
-                        style="@style/Widget.RiderLink.Button.Text"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:minWidth="0dp"
-                        android:text="@string/music_queue" />
+                        style="@style/Widget.RiderLink.Button.Icon"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:contentDescription="@string/music_queue"
+                        app:icon="@drawable/ic_music_queue"
+                        app:iconTint="@color/signal_amber" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnMusicAdd"
-                        style="@style/Widget.RiderLink.Button.Text"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:minWidth="0dp"
-                        android:text="@string/music_add"
+                        style="@style/Widget.RiderLink.Button.Icon"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="8dp"
+                        android:contentDescription="@string/music_add"
                         app:icon="@drawable/ic_music_add"
-                        app:iconSize="18dp"
                         app:iconTint="@color/signal_amber" />
                 </LinearLayout>
 
@@ -431,66 +434,66 @@
                     </LinearLayout>
                 </LinearLayout>
 
+                <!-- Fixed, centred buttons (276dp in all, so they fit a narrow window); Play stays round. -->
                 <LinearLayout
                     android:id="@+id/rowMusicTransport"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:gravity="center_vertical"
+                    android:layout_marginTop="12dp"
+                    android:gravity="center"
                     android:orientation="horizontal">
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnMusicShuffle"
                         style="@style/Widget.RiderLink.Button.Icon.Toggle"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginEnd="8dp"
+                        android:minWidth="0dp"
                         android:contentDescription="@string/music_shuffle"
-                        app:icon="@drawable/ic_shuffle" />
-
-                    <Space
-                        android:layout_width="0dp"
-                        android:layout_height="0dp"
-                        android:layout_weight="1" />
+                        app:icon="@drawable/ic_shuffle"
+                        app:iconSize="20dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnMusicPrevious"
                         style="@style/Widget.RiderLink.Button.Icon"
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:minWidth="0dp"
                         android:contentDescription="@string/music_previous"
                         app:icon="@drawable/ic_music_previous"
-                        app:iconSize="26dp" />
+                        app:iconSize="24dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnMusicPlay"
                         style="@style/Widget.RiderLink.Button.Play"
-                        android:layout_width="68dp"
-                        android:layout_height="68dp"
-                        android:layout_marginHorizontal="14dp"
+                        android:layout_width="60dp"
+                        android:layout_height="60dp"
+                        android:layout_marginHorizontal="8dp"
+                        android:minWidth="0dp"
                         android:contentDescription="@string/music_play"
                         app:icon="@drawable/ic_music_play" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnMusicNext"
                         style="@style/Widget.RiderLink.Button.Icon"
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:minWidth="0dp"
                         android:contentDescription="@string/music_next"
                         app:icon="@drawable/ic_music_next"
-                        app:iconSize="26dp" />
-
-                    <Space
-                        android:layout_width="0dp"
-                        android:layout_height="0dp"
-                        android:layout_weight="1" />
+                        app:iconSize="24dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnMusicRepeat"
                         style="@style/Widget.RiderLink.Button.Icon.Toggle"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="8dp"
+                        android:minWidth="0dp"
                         android:contentDescription="@string/music_repeat_off"
-                        app:icon="@drawable/ic_repeat" />
+                        app:icon="@drawable/ic_repeat"
+                        app:iconSize="20dp" />
                 </LinearLayout>
 
                 <TextView
