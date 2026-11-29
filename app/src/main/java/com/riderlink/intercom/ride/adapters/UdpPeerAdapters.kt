@@ -76,7 +76,7 @@ private class UdpPeerLink(private val io: Executor) : PeerLink {
 
     fun listener(events: LinkEvents) = object : UdpAudioTransport.Listener {
         override fun onAudioPacket(header: PacketHeader, payload: ByteArray, offset: Int, length: Int) {
-            events.onVoice(this@UdpPeerLink, header.codecId, header.sequenceNumber, payload, offset, length)
+            events.onVoice(this@UdpPeerLink, header.codecId, header.sequenceNumber, header.timestampMs, payload, offset, length)
         }
 
         override fun onControlPacket(

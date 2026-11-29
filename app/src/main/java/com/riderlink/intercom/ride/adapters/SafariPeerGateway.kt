@@ -111,7 +111,8 @@ class SafariPeerGateway(
             override fun onAudioFrame(pcmBytes: ByteArray, offset: Int, length: Int) {
                 val s = session?.takeUnless { it.removed.get() } ?: return
                 s.received.incrementAndGet()
-                s.events.onVoice(s, CodecId.PCM16_16K, s.sequence.incrementAndGet(), pcmBytes, offset, length)
+                // The page's frames carry no send time: the receive buffer makes one up from arrival.
+                s.events.onVoice(s, CodecId.PCM16_16K, s.sequence.incrementAndGet(), -1L, pcmBytes, offset, length)
             }
 
             override fun onHeartbeat(rttMs: Long?) {

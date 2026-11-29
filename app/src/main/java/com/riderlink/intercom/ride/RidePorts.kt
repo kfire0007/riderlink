@@ -131,8 +131,11 @@ interface LinkEvents {
     fun onReconnecting(link: PeerLink)
     fun onGoodbye(link: PeerLink)
     fun onControl(link: PeerLink, control: PeerControl)
-    /** Hot path: called on the adapter's receive thread. [sequence] is contiguous per link. */
-    fun onVoice(link: PeerLink, codecId: Byte, sequence: Long, bytes: ByteArray, offset: Int, length: Int)
+    /**
+     * Hot path: called on the adapter's receive thread. [sequence] is contiguous per link;
+     * [senderTimeMs] is the packet header's uint32 send time, or negative when there is none.
+     */
+    fun onVoice(link: PeerLink, codecId: Byte, sequence: Long, senderTimeMs: Long, bytes: ByteArray, offset: Int, length: Int)
 
     /** The Host refused this Peer (e.g. the group is full). Peer side only. */
     fun onRejected(link: PeerLink, reason: String) {}
@@ -168,7 +171,7 @@ interface HostDialer {
 
 /** Receives voice frames from every link, on the link's receive thread. */
 fun interface VoiceReceiver {
-    fun onVoice(link: PeerLink, codecId: Byte, sequence: Long, bytes: ByteArray, offset: Int, length: Int)
+    fun onVoice(link: PeerLink, codecId: Byte, sequence: Long, senderTimeMs: Long, bytes: ByteArray, offset: Int, length: Int)
 }
 
 /** The Safari peer's fixed rider id in a group roster (after the Android ids 1..9). */

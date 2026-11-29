@@ -235,7 +235,7 @@ class UdpGroupGateway(
                 PacketType.AUDIO -> {
                     member.heartbeat.recordPacketReceived(now)
                     member.heartbeat.recordAudioSequence(rxHeader.sequenceNumber)
-                    events.onVoice(member, rxHeader.codecId, rxHeader.sequenceNumber, rxBuffer, PacketHeader.HEADER_SIZE, payloadLen)
+                    events.onVoice(member, rxHeader.codecId, rxHeader.sequenceNumber, rxHeader.timestampMs, rxBuffer, PacketHeader.HEADER_SIZE, payloadLen)
                 }
                 PacketType.PING -> {
                     member.heartbeat.recordPacketReceived(now)

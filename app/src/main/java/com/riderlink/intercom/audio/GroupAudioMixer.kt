@@ -62,9 +62,14 @@ class GroupAudioMixer<K : Any>(
     /** [DEBUG-net] The per-rider jitter buffers, for the health log. */
     fun debugBuffers(): Map<K, JitterBuffer> = buffers
 
-    /** A decoded frame from rider [key]. */
+    /** One packet from rider [key], decoded when its turn comes (spec section 4). */
+    fun onIncoming(key: K, sequence: Long, senderTimeMs: Long, codecId: Byte, bytes: ByteArray, offset: Int, length: Int) {
+        buffers.computeIfAbsent(key) { newBuffer() }.push(sequence, senderTimeMs, codecId, bytes, offset, length)
+    }
+
+    /** A decoded PCM frame from rider [key] (tests). */
     fun onIncoming(key: K, sequence: Long, pcm: ShortArray, sampleCount: Int) {
-        buffers.computeIfAbsent(key) { newBuffer() }.push(sequence, pcm, sampleCount)
+        buffers.computeIfAbsent(key) { newBuffer() }.pushPcm(sequence, pcm, sampleCount)
     }
 
     /**

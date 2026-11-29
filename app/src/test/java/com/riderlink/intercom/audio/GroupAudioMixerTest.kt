@@ -140,8 +140,8 @@ class GroupAudioMixerTest {
         assertTrue(host)
         assertEquals(setOf("ana"), riders)
 
-        // The jitter buffer fades a talker out over a few frames (PLC); those still count as speaking.
-        repeat(GroupAudioMixer.SPEAKING_HOLD_TICKS + JitterBuffer.MAX_PLC_FADE_FRAMES + 2) {
+        // The jitter buffer conceals a few frames after a talker stops, waiting for more.
+        repeat(GroupAudioMixer.SPEAKING_HOLD_TICKS + JitterBuffer.MAX_CONCEAL_FRAMES + 2) {
             mixer.tick(listOf("ana", "ben"), hostOut) { _, _, _ -> }
         }
         assertEquals(false to emptySet<String>(), mixer.recentTalkers())
@@ -266,8 +266,8 @@ class GroupAudioMixerTest {
     }
 
     @Test
-    fun aPacketLossFade_isStillHeard_butDoesNotCountAsSpeaking() {
-        talk("ana", 1000, frames = 3) // a short talkspurt: the buffer then fades it out over a few frames
+    fun concealmentAfterATalkspurt_doesNotCountAsSpeaking() {
+        talk("ana", 1000, frames = 3) // a short talkspurt: the buffer then conceals a few frames, waiting for more
         val talkers = ArrayList<Boolean>()
         var lastTickHeardAna = false
         repeat(12) {

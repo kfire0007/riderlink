@@ -67,8 +67,8 @@ class RiderLinkApp : Application() {
                 log = { Log.w(TAG, it) }
             ),
             hostDialer = UdpHostDialer(io, identity = { profile.joinRequest() }),
-            voiceReceiver = { link, codecId, sequence, bytes, offset, length ->
-                voice.onVoice(link, codecId, sequence, bytes, offset, length)
+            voiceReceiver = { link, codecId, sequence, senderTimeMs, bytes, offset, length ->
+                voice.onVoice(link, codecId, sequence, senderTimeMs, bytes, offset, length)
             },
             hostRiderName = { profile.displayName },
             log = { Log.i(TAG, it) }

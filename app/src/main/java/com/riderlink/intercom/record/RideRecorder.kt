@@ -45,7 +45,7 @@ class RideRecorder(
 
     // Packets: rider id, sequence, size and arrival time, packed into a preallocated ring.
     private val packetLock = Any()
-    private val packets = LongArray(4 * 4096)
+    private val packets = LongArray(5 * 4096)
     private var packetHead = 0
     private var packetCount = 0
     private var packetsDropped = 0L
@@ -87,14 +87,15 @@ class RideRecorder(
     /** Playback thread: one frame this phone played. */
     fun onPlayedFrame(pcm: ShortArray, count: Int = pcm.size) { if (_recording.value) played.write(pcm, count) }
 
-    /** Receive threads: one voice packet from rider [riderId]. */
-    fun onPacket(riderId: Int, sequence: Long, size: Int) {
+    /** Receive threads: one voice packet from rider [riderId]; [senderTimeMs] is its send time (or -1). */
+    fun onPacket(riderId: Int, sequence: Long, size: Int, senderTimeMs: Long = -1L) {
         if (!_recording.value) return
         val now = clock()
         synchronized(packetLock) {
-            if (packetCount * 4 >= packets.size) { packetsDropped++; return }
-            val i = ((packetHead + packetCount) * 4) % packets.size
+            if (packetCount * 5 >= packets.size) { packetsDropped++; return }
+            val i = ((packetHead + packetCount) * 5) % packets.size
             packets[i] = now; packets[i + 1] = riderId.toLong(); packets[i + 2] = sequence; packets[i + 3] = size.toLong()
+            packets[i + 4] = senderTimeMs
             packetCount++
         }
     }
@@ -121,7 +122,7 @@ class RideRecorder(
         val playedWav = WavChunkWriter(dir, "played", sampleRate, chunk, maxSeconds * sampleRate)
         val eventsOut = File(dir, "events.txt").bufferedWriter()
         val telemetryOut = File(dir, "telemetry.txt").bufferedWriter()
-        val arrivalsOut = File(dir, "arrivals.txt").bufferedWriter().apply { write("# arrival_ms rider seq bytes\n") }
+        val arrivalsOut = File(dir, "arrivals.txt").bufferedWriter().apply { write("# arrival_ms rider seq bytes sender_ms\n") }
         val buf = ShortArray(sampleRate / 2)
         val frameSamples = sampleRate / FRAMES_PER_SECOND
         val second = MicSecond(frameSamples, sampleRate)
@@ -173,15 +174,15 @@ class RideRecorder(
         synchronized(packetLock) {
             n = packetCount
             if (n == 0) return
-            copy = LongArray(n * 4)
+            copy = LongArray(n * 5)
             for (k in 0 until n) {
-                val i = ((packetHead + k) * 4) % packets.size
-                System.arraycopy(packets, i, copy, k * 4, 4)
+                val i = ((packetHead + k) * 5) % packets.size
+                System.arraycopy(packets, i, copy, k * 5, 5)
             }
-            packetHead = (packetHead + n) % (packets.size / 4)
+            packetHead = (packetHead + n) % (packets.size / 5)
             packetCount = 0
         }
-        for (k in 0 until n) out.write("${copy[k * 4]} ${copy[k * 4 + 1]} ${copy[k * 4 + 2]} ${copy[k * 4 + 3]}\n")
+        for (k in 0 until n) out.write("${copy[k * 5]} ${copy[k * 5 + 1]} ${copy[k * 5 + 2]} ${copy[k * 5 + 3]} ${copy[k * 5 + 4]}\n")
     }
 
     private fun drainText(queue: ConcurrentLinkedQueue<String>, out: BufferedWriter) {

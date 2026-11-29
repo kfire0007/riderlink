@@ -217,9 +217,9 @@ class RideVoice(
         get() = engine.speech.reading()
 
     /** Hot path from the Ride: one incoming voice frame. */
-    fun onVoice(link: PeerLink, codecId: Byte, sequence: Long, bytes: ByteArray, offset: Int, length: Int) {
-        recording.recorder.onPacket(link.riderId, sequence, length)
-        engine.onIncomingAudio(link, codecId, sequence, bytes, offset, length)
+    fun onVoice(link: PeerLink, codecId: Byte, sequence: Long, senderTimeMs: Long, bytes: ByteArray, offset: Int, length: Int) {
+        recording.recorder.onPacket(link.riderId, sequence, length, senderTimeMs)
+        engine.onIncomingAudio(link, codecId, sequence, senderTimeMs, bytes, offset, length)
     }
 
     // --- Talk controls ---------------------------------------------------------------------

@@ -84,7 +84,6 @@ class IntercomAudioEngine(
 
     // Opus keeps state per stream (docs/adr/0002):
     private val micOpus = OpusCodec() // capture thread: a Peer's mic
-    private val opusDecoders = HashMap<Any, OpusCodec>() // rxDecodeLock: one per source
     private val riderEncoders = HashMap<Any, OpusCodec>() // playback thread: a talker's own mix
     // Playback thread: one shared listener mix per share key (a music level, or 0 without music),
     // each its own Opus stream, encoded at most once per tick.
@@ -127,9 +126,7 @@ class IntercomAudioEngine(
     private val txCapturePcm = ShortArray(AudioConfig.SAMPLES_PER_FRAME)
     private val txSpeechPcm = ShortArray(AudioConfig.SAMPLES_PER_FRAME)
     private val txEncodedBytes = ByteArray(AudioConfig.BYTES_PER_FRAME)
-    private val rxDecodePcm = ShortArray(AudioConfig.SAMPLES_PER_FRAME)
     private val rxPlayPcm = ShortArray(AudioConfig.SAMPLES_PER_FRAME)
-    private val rxDecodeLock = Any()
     private val recorderLock = Any()
     private val playerLock = Any()
 
@@ -205,11 +202,7 @@ class IntercomAudioEngine(
         chimePlayer.clear()
         jitterBuffer.reset()
         groupMixer.reset()
-        // Free the native Opus state of every per-rider codec (spec B2).
-        synchronized(rxDecodeLock) {
-            opusDecoders.values.forEach { it.close() }
-            opusDecoders.clear()
-        }
+        // Free the native Opus state of every per-rider codec (spec B2); the buffers free their decoders.
         riderEncoders.values.forEach { it.close() }
         riderEncoders.clear()
     }
@@ -248,27 +241,33 @@ class IntercomAudioEngine(
     /** While hosting: whether the Host and which riders spoke in the last ~300 ms. */
     fun groupSpeaking(): Pair<Boolean, Set<Any>> = groupMixer.recentTalkers()
 
+    /** For the ride log: each receive buffer's target, depth and counts (one line). */
+    fun receiveSummary(): String =
+        if (groupMixing != null) {
+            groupMixer.debugBuffers().entries.joinToString(" ; ") { (k, b) -> "${(k as? com.riderlink.intercom.ride.PeerLink)?.riderId ?: "?"}: ${b.summary()}" }
+                .ifEmpty { "-" }
+        } else {
+            "host: ${jitterBuffer.summary()}"
+        }
+
     fun resetJitterBuffer() {
         jitterBuffer.reset()
         groupMixer.reset()
     }
 
-    /** One frame from [source] (a rider when hosting, the Host's mix on a Peer). */
-    fun onIncomingAudio(source: Any, codecId: Byte, sequenceNumber: Long, payload: ByteArray, offset: Int, length: Int) {
+    /**
+     * One packet from [source] (a rider when hosting, the Host's mix on a Peer). It is buffered as
+     * it came and decoded when its turn to play comes (spec section 4).
+     */
+    fun onIncomingAudio(source: Any, codecId: Byte, sequenceNumber: Long, senderTimeMs: Long, payload: ByteArray, offset: Int, length: Int) {
         if (!running.get() || pausedForCall.get() || length <= 0) return
         if (codecId != CodecId.OPUS && length < AudioConfig.BYTES_PER_FRAME) return
         netProbe?.onArrival(source) // [DEBUG-net]
-        synchronized(rxDecodeLock) {
-            val samples = if (codecId == CodecId.OPUS) {
-                opusDecoders.getOrPut(source) { OpusCodec() }.decode(payload, offset, length, rxDecodePcm)
-            } else {
-                codec.decode(payload, offset, AudioConfig.BYTES_PER_FRAME, rxDecodePcm)
-            }
-            if (groupMixing != null) {
-                groupMixer.onIncoming(source, sequenceNumber, rxDecodePcm, samples)
-            } else {
-                jitterBuffer.push(sequenceNumber, rxDecodePcm, samples)
-            }
+        val len = if (codecId == CodecId.OPUS) length else AudioConfig.BYTES_PER_FRAME
+        if (groupMixing != null) {
+            groupMixer.onIncoming(source, sequenceNumber, senderTimeMs, codecId, payload, offset, len)
+        } else {
+            jitterBuffer.push(sequenceNumber, senderTimeMs, codecId, payload, offset, len)
         }
     }
 
@@ -409,7 +408,7 @@ class IntercomAudioEngine(
             AudioConfig.SAMPLE_RATE_HZ,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(AudioConfig.BYTES_PER_FRAME * 4)
+        ).coerceAtLeast(AudioConfig.BYTES_PER_FRAME * PLAYBACK_BUFFER_FRAMES)
 
         val attributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
@@ -696,6 +695,9 @@ class IntercomAudioEngine(
 
     private companion object {
         const val NOT_ENCODED = -1
+
+        /** The speaker's own buffer: 40 ms (was 80; spec section 4), on top of the jitter buffer. */
+        const val PLAYBACK_BUFFER_FRAMES = 2
 
         /** Keep the music bitrate through gaps shorter than 1 s (50 ticks), e.g. between songs. */
         const val MUSIC_BITRATE_HOLD_TICKS = 50
