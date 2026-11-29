@@ -123,10 +123,29 @@ class SpeechDetector(
     private var lagBeforePrevious = 0
     private val nacfByLag = FloatArray(maxLag + 2)
 
-    // Delay line: DELAY_FRAMES + 1 frames, each with its verdict.
-    private val delayed = Array(DELAY_FRAMES + 1) { ShortArray(frameSamples) }
-    private val delayedSpeech = BooleanArray(DELAY_FRAMES + 1)
+    // Delay line: lookAheadFrames + 1 frames, each with its verdict.
+    private var lookAheadFrames = DELAY_FRAMES
+    private var delayed = Array(DELAY_FRAMES + 1) { ShortArray(frameSamples) }
+    private var delayedSpeech = BooleanArray(DELAY_FRAMES + 1)
     private var head = 0
+
+    /** How late [process] hands each frame back, in frames. */
+    val lookAhead: Int get() = lookAheadFrames
+
+    /**
+     * Sets how late each frame is handed back: [DELAY_FRAMES] (60 ms) by default; a Two-way ride uses
+     * [TWO_WAY_LOOK_AHEAD_FRAMES] (100 ms) so a soft word start goes out too. Every frame in the line
+     * when speech is confirmed is sent, so a longer line is a longer lead-in. At least [ONSET_FRAMES].
+     * Resizes the line (empty); call from the capture thread between frames, once per ride.
+     */
+    fun setLookAhead(frames: Int) {
+        val n = frames.coerceAtLeast(ONSET_FRAMES)
+        if (n == lookAheadFrames) return
+        lookAheadFrames = n
+        delayed = Array(n + 1) { ShortArray(frameSamples) }
+        delayedSpeech = BooleanArray(n + 1)
+        head = 0
+    }
 
     /** The live readings, for the diagnostics drawer (any thread). */
     fun reading(): SpeechReading = SpeechReading(noiseFloorDb, levelDb, speaking)
@@ -160,7 +179,7 @@ class SpeechDetector(
     }
 
     /**
-     * Takes one frame of mic audio in [input] and writes the frame from [DELAY_FRAMES] frames ago
+     * Takes one frame of mic audio in [input] and writes the frame from [lookAhead] frames ago
      * into [output]. Returns whether that delayed frame is speech. [forceSpeech] (push-to-talk held)
      * marks this frame as speech whatever the detector thinks; the detector keeps learning.
      */
@@ -218,7 +237,7 @@ class SpeechDetector(
                 hangover = HANGOVER_FRAMES
                 candidateRun = 0
                 // The frames that confirmed it are speech too: they're still in the delay line.
-                for (back in 1..DELAY_FRAMES) delayedSpeech[(head - back + delayed.size) % delayed.size] = true
+                for (back in 1..lookAheadFrames) delayedSpeech[(head - back + delayed.size) % delayed.size] = true
             }
         }
         speaking = open
@@ -378,6 +397,9 @@ class SpeechDetector(
 
         /** [process] hands each frame back this late (60 ms), so a confirmed word starts whole. */
         const val DELAY_FRAMES = ONSET_FRAMES
+
+        /** A Two-way ride's look-ahead (100 ms): two more frames of lead-in before the word (road test: first words cut). */
+        const val TWO_WAY_LOOK_AHEAD_FRAMES = 5
 
         /** Speaking lasts this long after the voice drops away (15 x 20 ms = 300 ms). */
         const val HANGOVER_FRAMES = 15

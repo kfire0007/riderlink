@@ -215,6 +215,29 @@ class SpeechDetectorTest {
     }
 
     @Test
+    fun aTwoWayLookAhead_delaysByFiveFrames_andSendsTwoMoreFramesBeforeTheWord() {
+        val fan = noise(200.0, seed = 7)
+        val voice = speech(amplitude = 2000.0)
+        val startFrame = 100
+        val twoWay = SpeechDetector().apply { setLookAhead(SpeechDetector.TWO_WAY_LOOK_AHEAD_FRAMES) }
+        assertEquals(5, twoWay.lookAhead)
+        fun verdicts(d: SpeechDetector) = run(d, 200) { s ->
+            val f = s / n
+            fan(s) + if (f >= startFrame) voice(s - startFrame * n) else 0.0
+        }
+        val normalStart = verdicts(SpeechDetector()).firstSpeech() - delay
+        val twoWayStart = verdicts(twoWay).firstSpeech() - twoWay.lookAhead
+        assertEquals("two more frames of lead-in", normalStart - 2, twoWayStart)
+
+        val d = SpeechDetector().apply { setLookAhead(5) }
+        val output = ShortArray(n)
+        val frames = List(8) { f -> ShortArray(n) { (f * 1000 + it).toShort() } }
+        val seen = frames.map { frame -> d.process(frame, output); output.copyOf() }
+        assertArrayEquals(frames[0], seen[5])
+        assertArrayEquals(frames[2], seen[7])
+    }
+
+    @Test
     fun sensitivityDecidesWhetherAQuietVoiceCounts() {
         // Find the floor this room gives, and how loud the test voice is per unit of amplitude.
         val room = noise(1500.0, seed = 8)

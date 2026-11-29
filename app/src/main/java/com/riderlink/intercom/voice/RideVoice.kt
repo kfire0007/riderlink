@@ -20,6 +20,7 @@ import com.riderlink.intercom.music.MusicLevel
 import com.riderlink.intercom.protocol.CodecId
 import com.riderlink.intercom.ride.PeerLink
 import com.riderlink.intercom.ride.Ride
+import com.riderlink.intercom.ride.RideKind
 import com.riderlink.intercom.ride.RideOutcome
 import com.riderlink.intercom.ride.RidePhase
 import com.riderlink.intercom.ride.RideRole
@@ -250,7 +251,24 @@ class RideVoice(
 
     fun setMicSensitivity(sensitivity: MicSensitivity) {
         talk.setMicSensitivity(sensitivity)
-        profile.micSensitivity = sensitivity
+        // Remembered per ride kind: a Two-way ride has its own (see RiderProfile).
+        if (ride.state.value.kind == RideKind.TWO_WAY) profile.micSensitivityTwoWay = sensitivity else profile.micSensitivity = sensitivity
+        engine.setMicSensitivity(sensitivity)
+    }
+
+    /** The ride kind the pipeline is tuned for (ADR 0006); null until a ride's pipeline starts. */
+    private var tunedFor: RideKind? = null
+
+    /**
+     * Tunes the pipeline for the ride's kind: once on the Host (it chose), and on a Peer when the
+     * Host's answer lands, a few ms after the link and before any speech.
+     */
+    private fun tuneFor(kind: RideKind) {
+        if (tunedFor == kind) return
+        tunedFor = kind
+        engine.setTwoWay(kind == RideKind.TWO_WAY)
+        val sensitivity = if (kind == RideKind.TWO_WAY) profile.micSensitivityTwoWay else profile.micSensitivity
+        talk.setMicSensitivity(sensitivity)
         engine.setMicSensitivity(sensitivity)
     }
 
@@ -293,7 +311,7 @@ class RideVoice(
 
         val linked = state.anyLinked
         if (linked && !wasLinked) {
-            startPipeline(state.role)
+            startPipeline(state.role, state.kind)
             engine.remoteAudioMuted = false
             engine.playChime(if (hasLinkedOnce) ChimeType.RECONNECTED else ChimeType.CONNECTED)
             hasLinkedOnce = true
@@ -304,6 +322,7 @@ class RideVoice(
             engine.playChime(ChimeType.LINK_LOST)
         }
         wasLinked = linked
+        if (pipelineStarted) tuneFor(state.kind)
 
         val peerOnCall = state.anyOnCall
         if (peerOnCall != wasPeerOnCall) {
@@ -313,15 +332,15 @@ class RideVoice(
         }
     }
 
-    private fun startPipeline(role: RideRole?) {
+    private fun startPipeline(role: RideRole?, kind: RideKind) {
         if (pipelineStarted) return
         pipelineStarted = true
+        tuneFor(kind)
         // The Host mixes per rider (mix-minus); a Peer plays the Host's one stream.
         engine.groupMixing = if (role == RideRole.HOST) hostMixing else null
         engine.musicSource = if (role == RideRole.HOST) music else null
         if (role == RideRole.HOST) startSpeakingReporter()
         headset.start()
-        engine.setMicSensitivity(talk.state.value.micSensitivity)
         engine.start()
         recording.onPipelineStarted(role)
         callHandler.start()
@@ -331,6 +350,7 @@ class RideVoice(
     private fun stopPipeline() {
         if (!pipelineStarted) return
         pipelineStarted = false
+        tunedFor = null
         saveMicClip() // debug builds: keep the ride's last minute of mic audio for analysis
         speakingReporter?.cancel()
         speakingReporter = null

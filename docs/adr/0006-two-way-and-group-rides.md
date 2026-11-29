@@ -12,3 +12,13 @@ We kept the Host's voice path the same in both kinds. The decision we made while
 - **Admission** is decided by the Ride, asked by each gateway (`LinkEvents.admitNewRider`) before it admits a new phone; a reconnecting rider isn't new.
 - **The Ride's state** carries its kind (the Host's choice; on a Peer, what the Host said), and on a Two-way Host how many phones were turned away.
 - **If the voice path ever needs to change**, for example to send a Two-way rider's voice without the Host's mix when no music is played all ride, it should switch once per Ride, never mid-ride.
+
+## Two-way tuning (after the second road test)
+
+A Two-way ride now tunes the pipeline for its kind, once per ride: on the Host when the ride starts, and on a Peer when the Host's answer arrives, a few ms after the link and before any speech. The riders said the start of words went missing, the voice sounded robotic, and it sounded muffled; delay didn't bother them.
+
+- **Speech look-ahead 100 ms** (ADR 0004 uses 60 ms): every frame in the line when speech is confirmed is sent, so a soft word start goes out too. That costs 40 ms of delay.
+- **Mic sensitivity is kept per ride kind**, and a Two-way ride starts at Normal: both road-test rides ran on Low, set for a group.
+- **32 kbps voice both ways**, up from 24: one stream each way, so the top of the spec's range.
+- **The Host encodes the one rider's stream inline** on the playback thread (about 0.1 ms with libopus), not on a worker (ADR 0005), saving that frame. It is still one encoder for the whole ride.
+- The voice path is otherwise unchanged: still the one-rider mix, so music keeps working without a switch.

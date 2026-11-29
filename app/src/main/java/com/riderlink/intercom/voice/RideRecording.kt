@@ -169,13 +169,18 @@ class RideRecording(
             "%s(rtt=%d loss=%.1f rx=%d)".format(Locale.US, l.kind, l.stats.rttMs, l.stats.packetLossPercent, l.stats.packetsReceived)
         }
         val speaking = s.roster.filter { it.speaking }.joinToString(",") { it.name }
+        // Mouth to ear without Bluetooth: the other phone's send side (same app and ride kind, so the
+        // same as ours) + half the round trip + our receive buffer and playback.
+        val rtt = ride.stats.value.links.maxOfOrNull { it.stats.rttMs } ?: 0L
+        val sendMs = engine.sendDelayMs()
+        val delays = engine.receiveDelaysMs().joinToString(",") { rx -> (sendMs + rtt / 2 + rx).toString() }.ifEmpty { "-" }
         return String.format(
             Locale.US,
-            "voice speaking=%s floor=%.1f level=%.1f gain=%.1f muted=%s ptt=%s route=%s mic=%s jitter=%d mixUs=%d | links %s | talking [%s] | rx %s | enc %s | phone %s",
+            "voice speaking=%s floor=%.1f level=%.1f gain=%.1f muted=%s ptt=%s route=%s mic=%s jitter=%d mixUs=%d | links %s | talking [%s] | rx %s | enc %s | delay ms (excl. Bluetooth) send=%d each=[%s] | phone %s",
             speech.speaking, speech.noiseFloorDb, speech.levelDb, engine.voiceLevel.gainDb, t.isMuted, t.isPttTransmitting,
             r.routeType, r.mic?.name ?: "?", engine.jitterBuffer.currentDepthFrames,
             if (s.role == RideRole.HOST) engine.lastMixTickMicros else 0L,
-            stats.ifEmpty { "-" }, speaking, engine.receiveSummary(), engine.encodeSummary(), phone()
+            stats.ifEmpty { "-" }, speaking, engine.receiveSummary(), engine.encodeSummary(), sendMs, delays, phone()
         )
     }
 

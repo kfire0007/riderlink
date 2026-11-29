@@ -138,6 +138,9 @@ class OpusCodec(
         /** Spec: 24–32 kbps for voice. 24 kbps is ~10x less airtime than PCM16's 256 kbps. */
         const val DEFAULT_BITRATE_BPS = 24_000
 
+        /** A Two-way ride's voice (ADR 0006): one stream each way, so it gets the top of the spec's range. */
+        const val TWO_WAY_BITRATE_BPS = 32_000
+
         /** While group music plays (docs/adr/0003): enough for radio-quality music at 16 kHz. */
         const val MUSIC_BITRATE_BPS = 40_000
 

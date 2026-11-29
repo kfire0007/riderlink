@@ -19,6 +19,10 @@ import java.util.concurrent.atomic.AtomicLong
  *   whether that kept happening over the last few seconds.
  *
  * Threads: [ensure], [submit], [tick] from the playback thread; encoding and [send] on the workers.
+ *
+ * **Inline (`workers = 0`), for a Two-way ride:** with one other rider an encode is about 0.1 ms, so
+ * [submit] encodes and sends right there on the playback thread, saving the worker's frame of delay.
+ * Still one encoder for that rider for the whole Ride.
  */
 class MixEncoders(
     private val workers: Int = DEFAULT_WORKERS,
@@ -35,6 +39,8 @@ class MixEncoders(
     }
 
     private val slots = ConcurrentHashMap<Any, Slot>()
+    private val inline = workers == 0
+    private val inlineOut = if (workers == 0) ByteArray(OpusCodec.MAX_PACKET_BYTES) else ByteArray(0)
     private val wake = Array(workers) { Semaphore(0) }
     private val running = AtomicBoolean(true)
     @Volatile private var bitrate = OpusCodec.DEFAULT_BITRATE_BPS
@@ -63,9 +69,9 @@ class MixEncoders(
     fun ensure(riders: Collection<Any>) {
         for (r in riders) {
             if (!slots.containsKey(r)) {
-                val slot = Slot(r, nextWorker++ % workers, AudioConfig.SAMPLES_PER_FRAME)
+                val slot = Slot(r, if (inline) 0 else nextWorker++ % workers, AudioConfig.SAMPLES_PER_FRAME)
                 slots[r] = slot
-                wake[slot.worker].release() // its worker makes the encoder now, not on the first word
+                if (inline) slot.encoder = newEncoder() else wake[slot.worker].release() // made now, not on the first word
             }
         }
         if (slots.size > riders.size || !riders.containsAll(slots.keys)) {
@@ -76,8 +82,13 @@ class MixEncoders(
                 if (slot.rider !in keep) {
                     slot.removed = true
                     it.remove()
-                    removedSlots[slot.worker].add(slot)
-                    wake[slot.worker].release() // its worker frees the encoder
+                    if (inline) {
+                        slot.encoder?.close()
+                        slot.encoder = null
+                    } else {
+                        removedSlots[slot.worker].add(slot)
+                        wake[slot.worker].release() // its worker frees the encoder
+                    }
                 }
             }
         }
@@ -89,6 +100,10 @@ class MixEncoders(
     /** Hands one frame of [rider]'s mix to its worker. [pcm] may be reused as soon as this returns. */
     fun submit(rider: Any, pcm: ShortArray) {
         val slot = slots[rider] ?: return
+        if (inline) {
+            encodeAndSend(slot, pcm, inlineOut)
+            return
+        }
         if (slot.full.get()) {
             // The last frame wasn't encoded yet: it's dropped for this rider, the newer one goes.
             skipsTotal.incrementAndGet()
@@ -123,10 +138,26 @@ class MixEncoders(
     /** Stops the workers and frees every encoder. */
     fun close() {
         if (!running.compareAndSet(true, false)) return
+        if (inline) {
+            slots.values.forEach { it.removed = true; it.encoder?.close(); it.encoder = null }
+            slots.clear()
+            return
+        }
         slots.values.forEach { it.removed = true; removedSlots[it.worker].add(it) }
         slots.clear()
         wake.forEach { it.release() }
         threads.forEach { runCatching { it.join(500) } }
+    }
+
+    private fun encodeAndSend(slot: Slot, frame: ShortArray, out: ByteArray, encoder: OpusCodec? = null) {
+        val enc = encoder ?: slot.encoder ?: newEncoder().also { slot.encoder = it }
+        val bps = bitrate
+        if (bps != slot.appliedBitrate) { enc.setBitrate(bps); slot.appliedBitrate = bps }
+        val len = enc.encode(frame, AudioConfig.SAMPLES_PER_FRAME, out, 0)
+        if (len > 0) {
+            encodedTotal.incrementAndGet()
+            runCatching { send(slot.rider, out, len) }
+        }
     }
 
     private fun workLoop(w: Int) {
@@ -153,13 +184,7 @@ class MixEncoders(
                     System.arraycopy(slot.pcm, 0, frame, 0, frame.size)
                     slot.full.set(false)
                 }
-                val bps = bitrate
-                if (bps != slot.appliedBitrate) { enc.setBitrate(bps); slot.appliedBitrate = bps }
-                val len = enc.encode(frame, frame.size, out, 0)
-                if (len > 0) {
-                    encodedTotal.incrementAndGet()
-                    runCatching { send(slot.rider, out, len) }
-                }
+                encodeAndSend(slot, frame, out, enc)
             }
         }
     }

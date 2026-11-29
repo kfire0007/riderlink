@@ -261,6 +261,19 @@ class IntercomAudioEngine(
             "host: ${jitterBuffer.summary()}"
         }
 
+    /**
+     * For the ride log, a delay estimate without Bluetooth: what this phone adds before sending (the
+     * capture frame, the speech look-ahead, and a Group Host's encode worker) ...
+     */
+    fun sendDelayMs(): Int =
+        AudioConfig.FRAME_DURATION_MS * (1 + speech.lookAhead + if (groupMixing != null && !twoWay) 1 else 0)
+
+    /** ... and what it adds after receiving: each receive buffer's target plus the playback buffer. */
+    fun receiveDelaysMs(): List<Int> {
+        val buffers = if (groupMixing != null) groupMixer.debugBuffers().values.toList() else listOf(jitterBuffer)
+        return buffers.map { (it.targetDelayFrames + PLAYBACK_BUFFER_FRAMES) * AudioConfig.FRAME_DURATION_MS }
+    }
+
     fun resetJitterBuffer() {
         jitterBuffer.reset()
         groupMixer.reset()
@@ -289,6 +302,24 @@ class IntercomAudioEngine(
     fun setMicSensitivity(sensitivity: MicSensitivity) {
         speech.sensitivity = sensitivity
     }
+
+    /**
+     * Tunes the pipeline for a Two-way ride (ADR 0006), once per ride, before speech flows: a longer
+     * speech look-ahead (100 ms, so soft word starts go out), 32 kbps voice both ways, and on the
+     * Host the one rider's stream encoded inline (no worker frame). A Group ride keeps the defaults.
+     */
+    fun setTwoWay(on: Boolean) {
+        twoWay = on
+        voiceBitrateBps = if (on) OpusCodec.TWO_WAY_BITRATE_BPS else OpusCodec.DEFAULT_BITRATE_BPS
+        pendingLookAhead = if (on) SpeechDetector.TWO_WAY_LOOK_AHEAD_FRAMES else SpeechDetector.DELAY_FRAMES
+        if (!musicBitrateOn) mixEncoders?.setBitrate(voiceBitrateBps)
+    }
+
+    @Volatile private var twoWay = false
+    @Volatile private var voiceBitrateBps = OpusCodec.DEFAULT_BITRATE_BPS
+    /** Applied by the capture thread before its next frame; -1 when nothing is waiting. */
+    @Volatile private var pendingLookAhead = -1
+    private var micOpusBitrate = OpusCodec.DEFAULT_BITRATE_BPS // capture thread only
 
     private fun startAudioThreads() {
         if (captureThread != null || playbackThread != null) return
@@ -395,6 +426,11 @@ class IntercomAudioEngine(
                 netProbe?.onRead() // [DEBUG-net]
                 onRawMicFrame?.invoke(txCapturePcm)
                 // The detector hands each frame back 60 ms late with its verdict, so a word starts whole.
+                val lookAhead = pendingLookAhead
+                if (lookAhead >= 0) {
+                    speech.setLookAhead(lookAhead)
+                    pendingLookAhead = -1
+                }
                 val isSpeech = speech.process(txCapturePcm, txSpeechPcm, forceSpeech = isPushToTalkHeld())
                 // After the detector: cut the rumble, bring speech to a steady level, never clip what's sent.
                 rumbleFilter.process(txSpeechPcm, AudioConfig.SAMPLES_PER_FRAME)
@@ -406,6 +442,8 @@ class IntercomAudioEngine(
                     // Hosting: the mixer sends the Host's voice inside each rider's mix-minus.
                     groupMixer.submitHostMic(if (pass) txSpeechPcm else null, ducksMusic = hostMicDucksMusic)
                 } else if (pass) {
+                    val bps = voiceBitrateBps
+                    if (bps != micOpusBitrate) { micOpus.setBitrate(bps); micOpusBitrate = bps }
                     val tx = if (txCodecId() == CodecId.OPUS) micOpus else codec
                     val encodedLen = tx.encode(txSpeechPcm, AudioConfig.SAMPLES_PER_FRAME, txEncodedBytes, 0)
                     if (encodedLen > 0) onEncodedFrame(txEncodedBytes, 0, encodedLen, tx.codecId)
@@ -468,11 +506,14 @@ class IntercomAudioEngine(
                 val mixing = groupMixing
                 if (mixing != null) {
                     val tickStart = System.nanoTime()
-                    val encoders = mixEncoders ?: MixEncoders { rider, bytes, len ->
+                    val encoders = mixEncoders ?: MixEncoders(
+                        // Two-way: one rider, encoded right here (ADR 0006); Group: worker threads (ADR 0005).
+                        workers = if (twoWay) 0 else MixEncoders.DEFAULT_WORKERS
+                    ) { rider, bytes, len ->
                         groupMixing?.send(rider, bytes, 0, len, CodecId.OPUS)
                     }.also {
                         mixEncoders = it
-                        if (musicBitrateOn) it.setBitrate(OpusCodec.MUSIC_BITRATE_BPS)
+                        it.setBitrate(if (musicBitrateOn) OpusCodec.MUSIC_BITRATE_BPS else voiceBitrateBps)
                     }
                     val riders = mixing.riders()
                     encoders.ensure(riders)
@@ -531,7 +572,7 @@ class IntercomAudioEngine(
     private fun useMusicBitrate(on: Boolean) {
         if (on == musicBitrateOn) return
         musicBitrateOn = on
-        mixEncoders?.setBitrate(if (on) OpusCodec.MUSIC_BITRATE_BPS else OpusCodec.DEFAULT_BITRATE_BPS)
+        mixEncoders?.setBitrate(if (on) OpusCodec.MUSIC_BITRATE_BPS else voiceBitrateBps)
     }
 
     /** Null if Android won't open a recorder for [source]. */

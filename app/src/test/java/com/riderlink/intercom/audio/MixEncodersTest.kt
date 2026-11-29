@@ -35,6 +35,32 @@ class MixEncodersTest {
     }
 
     @Test
+    fun inline_forATwoWayRide_encodesAndSendsRightAway_withOneEncoderAllRide() {
+        val inline = MixEncoders(
+            workers = 0,
+            newEncoder = { made.incrementAndGet(); OpusCodec() },
+            send = { rider, _, len -> sent += rider to len }
+        )
+        try {
+            inline.ensure(listOf("pillion"))
+            assertEquals("encoder made when the rider joins", 1, made.get())
+            repeat(50) {
+                inline.submit("pillion", tone(300.0))
+                assertEquals("sent before submit returns", it + 1, sent.size)
+                inline.tick()
+            }
+            assertEquals(1, made.get())
+            assertEquals(0L, inline.skipped)
+            assertEquals(50L, inline.encoded)
+            inline.ensure(emptyList())
+            inline.submit("pillion", tone(300.0))
+            assertEquals("nothing for a rider who left", 50, sent.size)
+        } finally {
+            inline.close()
+        }
+    }
+
+    @Test
     fun eachRiderGetsOneEncoder_madeWhenTheyJoin_beforeTheirFirstFrame() {
         encoders.ensure(listOf("ana", "ben", "cy"))
         waitFor("3 encoders") { made.get() == 3 }
