@@ -61,6 +61,9 @@ class IntercomAudioEngine(
 
     /** RiderLink's own level stage and limiter on the voice it sends (spec section 2). */
     val voiceLevel = VoiceLevel()
+
+    /** Cuts wind and engine rumble below about 140 Hz from what is sent (second road test). */
+    private val rumbleFilter = RumbleFilter()
     val jitterBuffer = JitterBuffer()
     val chimePlayer = InEarChimePlayer()
 
@@ -377,6 +380,7 @@ class IntercomAudioEngine(
             if (report != null) onCaptureOpened?.invoke(recorder.audioSessionId, report.toString())
             // A new mic (or the same one after a call) has its own noise floor: learn it afresh.
             speech.reset()
+            rumbleFilter.reset()
             voiceLevel.reset()
             // Often still null right after start; the routing listener reports it when it lands.
             recorder.routedDevice?.let { onMicRouted(it) }
@@ -392,7 +396,8 @@ class IntercomAudioEngine(
                 onRawMicFrame?.invoke(txCapturePcm)
                 // The detector hands each frame back 60 ms late with its verdict, so a word starts whole.
                 val isSpeech = speech.process(txCapturePcm, txSpeechPcm, forceSpeech = isPushToTalkHeld())
-                // After the detector: bring speech to a steady level, and never clip what's sent.
+                // After the detector: cut the rumble, bring speech to a steady level, never clip what's sent.
+                rumbleFilter.process(txSpeechPcm, AudioConfig.SAMPLES_PER_FRAME)
                 voiceLevel.process(txSpeechPcm, AudioConfig.SAMPLES_PER_FRAME, speaking = isSpeech)
                 val pass = shouldTransmit() && isSpeech
                 onSpeechWindow?.let { report -> if (speechWindow.add(speech, isSpeech)) report(speechWindow) }

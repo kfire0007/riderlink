@@ -184,4 +184,5 @@
     <string name="roster_title_count">Riders · %1$d</string>
     <string name="role_you">You</string>
     <string name="role_host">Host</string>
+    <string name="toast_gave_up_after_link_lost">Lost the Host for 10 minutes, so the ride ended.</string>
 </resources>

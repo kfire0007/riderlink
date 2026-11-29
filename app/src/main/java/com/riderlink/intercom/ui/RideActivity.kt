@@ -334,6 +334,8 @@ class RideActivity : AppCompatActivity() {
                                     Toast.makeText(this@RideActivity, "The Host ended the ride.", Toast.LENGTH_LONG).show()
                                 RideOutcome.RemovedByHost ->
                                     Toast.makeText(this@RideActivity, R.string.toast_removed_by_host, Toast.LENGTH_LONG).show()
+                                RideOutcome.GaveUpAfterLinkLost ->
+                                    Toast.makeText(this@RideActivity, R.string.toast_gave_up_after_link_lost, Toast.LENGTH_LONG).show()
                                 else -> Unit
                             }
                             goHome()

@@ -99,6 +99,9 @@ sealed interface RideOutcome {
     data object EndedByYou : RideOutcome
     data object EndedByHost : RideOutcome
     data object RemovedByHost : RideOutcome
+
+    /** Peer: the Host stayed out of reach for [LinkLostRetry.GIVE_UP_AFTER_MS], so the ride ended. */
+    data object GaveUpAfterLinkLost : RideOutcome
     data class Failed(val message: String) : RideOutcome
 }
 

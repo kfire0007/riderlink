@@ -177,7 +177,9 @@
   // arrival spread of the last 10 s plus a frame, within 40-180 ms. A frame that comes late inside
   // a talkspurt plays as soon as it can (the delay grows); a gap of more than 5 frames ends the
   // talkspurt, and the next one starts at the current target (that is where the delay shrinks).
-  // More than 180 ms queued: the old backlog is cut and the newest audio kept.
+  // More than 180 ms queued (a Wi-Fi burst): the frame that would overflow is dropped, so the
+  // delay stays capped and what is already queued keeps playing. (The first road test showed that
+  // stopping everything queued and restarting tripped again on every frame of the same burst.)
   function makePlayerClock() {
     const FRAME = 0.02, MIN = 0.04, MAX = 0.18, HOLD_FRAMES = 5, WINDOW_S = 10;
     let next = 0;
@@ -185,7 +187,7 @@
     let spurtFrames = 0;
     let target = MIN;
     const win = [];
-    const stats = { frames: 0, spurts: 0, late: 0, cut: 0 };
+    const stats = { frames: 0, spurts: 0, late: 0, dropped: 0 };
     function computeTarget(now) {
       while (win.length && now - win[0][0] > WINDOW_S) win.shift();
       if (!win.length) return MIN;
@@ -195,12 +197,11 @@
       return Math.min(MAX, Math.max(MIN, (frames + 1) * FRAME));
     }
     /**
-     * A frame arrived at [now] (audio clock, seconds). Returns { at, cut }: when to start it, and
-     * whether everything already scheduled after now must be stopped first (backlog over the max).
+     * A frame arrived at [now] (audio clock, seconds). Returns { at, drop }: when to start it, or
+     * drop = true when the backlog is already at its maximum and this frame is skipped.
      */
     function schedule(now) {
       stats.frames++;
-      let cut = false;
       const behind = now - next;
       if (spurtStart < 0 || behind > HOLD_FRAMES * FRAME) {
         target = computeTarget(now);
@@ -212,18 +213,17 @@
         stats.late++;
         next = now + FRAME;
       } else if (next - now > MAX) {
-        stats.cut++;
-        cut = true;
-        target = computeTarget(now);
-        spurtStart = now;
-        spurtFrames = 0;
-        next = now + target;
+        // The sender still sent it: keep the arrival model in step, but don't queue it.
+        stats.dropped++;
+        win.push([now, now - (spurtStart + spurtFrames * FRAME)]);
+        spurtFrames++;
+        return { at: null, drop: true };
       }
       win.push([now, now - (spurtStart + spurtFrames * FRAME)]);
       spurtFrames++;
       const at = next;
       next += FRAME;
-      return { at, cut };
+      return { at, drop: false };
     }
     function reset() { next = 0; spurtStart = -1; spurtFrames = 0; }
     return { schedule, reset, stats, get target() { return target; } };
@@ -648,7 +648,7 @@
       if (++watchTicks % 10 === 0) {
         const st = player.stats;
         life('player target ' + Math.round(player.target * 1000) + ' ms, frames ' + st.frames + ', talkspurts ' + st.spurts +
-          ', late ' + st.late + ', cut ' + st.cut + '; send gain ' + level.gainDb.toFixed(1) + ' dB');
+          ', late ' + st.late + ', dropped ' + st.dropped + '; send gain ' + level.gainDb.toFixed(1) + ' dB');
       }
     }, 1000);
   }
@@ -695,12 +695,8 @@
     }
     const now = audioCtx.currentTime;
     while (scheduled.length && scheduled[0].at + 0.02 < now) scheduled.shift();
-    const { at, cut } = player.schedule(now);
-    if (cut) {
-      // More than 180 ms queued: drop the old backlog, keep the newest audio.
-      for (const s of scheduled) { try { if (s.at > now) s.src.stop(); } catch (_) {} }
-      scheduled.length = 0;
-    }
+    const { at, drop } = player.schedule(now);
+    if (drop) return; // backlog at its 180 ms cap: this frame is skipped, the queue plays on
     const src = audioCtx.createBufferSource();
     src.buffer = audioBuf;
     src.connect(audioCtx.destination);

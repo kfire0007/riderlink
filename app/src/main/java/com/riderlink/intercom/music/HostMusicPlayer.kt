@@ -265,7 +265,15 @@ class HostMusicPlayer(
         decoder = null
     }
 
+    /**
+     * Songs in a row that ended within a second of starting (wouldn't open or decode). On the
+     * second road test a whole queue of 246 such songs raced by in a tenth of a second; now the
+     * player stops after [MAX_QUICK_FAILURES] and says why.
+     */
+    private var quickFailures = 0
+
     private fun decodeAndAdvance(track: MusicTrack, ring: PcmRingBuffer, myGeneration: Int) {
+        val startedAt = System.nanoTime()
         val finished = try {
             decode(track, ring, myGeneration)
         } catch (e: Exception) {
@@ -287,6 +295,13 @@ class HostMusicPlayer(
             if (generation != myGeneration) return
             decoder = null
             val s = _state.value
+            quickFailures = if (System.nanoTime() - startedAt < QUICK_FAILURE_NANOS) quickFailures + 1 else 0
+            if (quickFailures >= MAX_QUICK_FAILURES) {
+                log("Music: stopped, $quickFailures songs in a row would not play (last: '${track.title}')")
+                quickFailures = 0
+                publishLocked(s.copy(playing = false))
+                return
+            }
             // Repeat ONE replays this song; otherwise on through the play order (ALL wraps, OFF stops).
             val nextIndex = if (s.repeat == RepeatMode.ONE) s.index else order.next(wrap = s.repeat == RepeatMode.ALL)
             if (nextIndex != null) playIndexLocked(nextIndex) else publishLocked(s.copy(playing = false))
@@ -445,6 +460,12 @@ class HostMusicPlayer(
     }
 
     private companion object {
+        /** A song that ends this soon after starting didn't really play. */
+        private const val QUICK_FAILURE_NANOS = 1_000_000_000L
+
+        /** After this many such songs in a row the player stops instead of racing through the queue. */
+        private const val MAX_QUICK_FAILURES = 3
+
         const val TIMEOUT_US = 10_000L
         const val MAX_FOLDER_DEPTH = 3
 

@@ -50,12 +50,28 @@ test('a gap of more than 5 frames starts a new talkspurt at the current target',
   assert.strictEqual(p.stats.spurts, 2);
 });
 
-test('more than 180 ms queued cuts the old backlog and keeps the newest', () => {
+test('a burst past 180 ms drops only the overflow; what is queued keeps playing in order', () => {
   const p = makePlayerClock();
-  let cuts = 0;
-  for (let k = 0; k < 15; k++) if (p.schedule(1.0).cut) cuts++;
-  assert.ok(cuts >= 1);
-  assert.ok(p.stats.cut >= 1);
+  const starts = [];
+  let drops = 0;
+  for (let k = 0; k < 15; k++) {
+    const r = p.schedule(1.0);
+    if (r.drop) drops++; else starts.push(r.at);
+  }
+  assert.ok(drops >= 1, 'some frames dropped');
+  assert.strictEqual(p.stats.dropped, drops);
+  for (let k = 1; k < starts.length; k++) assert.ok(Math.abs(starts[k] - starts[k - 1] - FRAME) < 1e-9, 'contiguous');
+  assert.ok(starts[starts.length - 1] - 1.0 <= 0.18 + FRAME + 1e-9, 'never more than the max queued');
+});
+
+test('a long burst never stops what is already queued (road test: 1,560 cuts in 12 min)', () => {
+  const p = makePlayerClock();
+  for (let k = 0; k < 50; k++) p.schedule(1 + k * FRAME); // a steady talkspurt
+  // 30 frames arrive together after a stall, then the stream is steady again.
+  let lastAt = 0;
+  for (let k = 0; k < 30; k++) { const r = p.schedule(2.5); if (!r.drop) lastAt = r.at; }
+  for (let k = 1; k <= 20; k++) { const r = p.schedule(2.5 + k * FRAME); if (!r.drop) assert.ok(r.at >= lastAt, 'in order'); }
+  assert.ok(p.stats.dropped < 30, 'only the overflow went');
 });
 
 function tone(rmsDb, n = 320) {

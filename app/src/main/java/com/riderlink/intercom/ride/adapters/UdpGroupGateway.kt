@@ -105,9 +105,18 @@ class UdpGroupGateway(
             owner.kick(this)
         }
 
+        /**
+         * Gone quiet (heartbeats stopped). Its audio isn't sent: on a hotspot a send to a phone that
+         * left can stall the encoder worker, and the Host then wrongly reports it is struggling
+         * (second road test: 1,703 skipped frames right after a rider dropped).
+         */
+        @Volatile
+        var reconnecting = false
+
         val heartbeat = HeartbeatMonitor(
             nowMs = nowMs,
             onStateChanged = { state ->
+                reconnecting = state == LinkState.RECONNECTING
                 when (state) {
                     LinkState.CONNECTED -> owner.events.onLinked(this)
                     LinkState.RECONNECTING -> owner.events.onReconnecting(this)
@@ -369,7 +378,7 @@ class UdpGroupGateway(
         // --- Sending --------------------------------------------------------------------------
 
         fun sendAudio(member: Member, bytes: ByteArray, offset: Int, length: Int) {
-            if (!running || members[member.address] !== member) return
+            if (!running || members[member.address] !== member || member.reconnecting) return
             val seq = member.audioSeq.incrementAndGet()
             send(member.address, PacketType.AUDIO, member.codecId, seq, nowMs() and 0xFFFFFFFFL, bytes, offset, length)
         }

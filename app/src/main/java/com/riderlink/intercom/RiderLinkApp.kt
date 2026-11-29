@@ -75,7 +75,7 @@ class RiderLinkApp : Application() {
             hostRiderName = { profile.displayName },
             log = { AppLog.i(it) }
         )
-        music = HostMusicPlayer(this, log = { Log.w(TAG, it) })
+        music = HostMusicPlayer(this, log = { AppLog.w(it) }) // into files/app.log: vivo hides logcat
         voice = RideVoice(this, ride, music, profile, appScope)
         locks = SessionLockManager(this)
         loadSpeechModel()

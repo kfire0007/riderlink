@@ -95,6 +95,16 @@ class Ride(
     /** Host: riders whose phone records the ride. */
     private val recordingLinks: MutableSet<PeerLink> = ConcurrentHashMap.newKeySet()
 
+    /** Peer: after losing the Host, retry on a backoff and end the ride if it doesn't come back. */
+    private val linkLostRetry = LinkLostRetry(
+        scheduler = scheduler,
+        retry = {
+            log("Retrying the lost link to the Host")
+            onRetry()
+        },
+        giveUp = ::onGiveUpOnHost
+    )
+
     // --- Commands --------------------------------------------------------------------------
 
     /**
@@ -221,6 +231,7 @@ class Ride(
     }
 
     private fun submit(command: Command) {
+        linkLostRetry.stop() // a new ride, not a way back to the lost one
         when (_state.value.phase) {
             RidePhase.Idle -> start(command)
             RidePhase.Ending -> queuedCommand = command
@@ -236,6 +247,7 @@ class Ride(
         val phase = _state.value.phase
         if (phase !is RidePhase.Failed && phase !is RidePhase.NetworkLost) return
         val command = currentCommand ?: return
+        linkLostRetry.onRetryStarted()
         val again = when (command) {
             // Android hands out a new SSID and passphrase for every Hotspot, so the old token is no use.
             is Command.Host -> if (command.kind == NetworkKind.HOTSPOT) command.copy(sessionToken = null) else command
@@ -251,6 +263,17 @@ class Ride(
             is RidePhase.Failed -> finishIdle(RideOutcome.Failed(phase.message))
             is RidePhase.NetworkLost -> finishIdle(RideOutcome.Failed(phase.message))
             else -> beginEnding(RideOutcome.EndedByYou)
+        }
+    }
+
+    /** Peer: the Host stayed gone for [LinkLostRetry.GIVE_UP_AFTER_MS]; end the ride as End ride would. */
+    private fun onGiveUpOnHost() {
+        log("Giving up on the Host after ${LinkLostRetry.GIVE_UP_AFTER_MS / 60_000} minutes without it")
+        queuedCommand = null
+        when (_state.value.phase) {
+            RidePhase.Idle, RidePhase.Ending -> Unit
+            is RidePhase.Failed, is RidePhase.NetworkLost -> finishIdle(RideOutcome.GaveUpAfterLinkLost)
+            else -> beginEnding(RideOutcome.GaveUpAfterLinkLost)
         }
     }
 
@@ -368,14 +391,22 @@ class Ride(
 
     private fun finishIdle(outcome: RideOutcome) {
         log("Ride over: $outcome")
+        linkLostRetry.stop()
         releaseAll()
         currentCommand = null
         _state.value = RideState(lastOutcome = outcome)
     }
 
-    private fun fail(message: String) = stopWith(RidePhase.Failed(message))
+    private fun fail(message: String) {
+        stopWith(RidePhase.Failed(message))
+        linkLostRetry.onAttemptFailed()
+    }
 
-    private fun networkLost(message: String) = stopWith(RidePhase.NetworkLost(message))
+    /** The Host's Hotspot stopped, or a Peer lost the Host's Wi-Fi. A Peer keeps trying (the Host can't). */
+    private fun networkLost(message: String) {
+        stopWith(RidePhase.NetworkLost(message))
+        if (_state.value.role == RideRole.PEER) linkLostRetry.onLinkLost()
+    }
 
     /** Lets go of everything but keeps the ride (role, network kind) so it can be retried. */
     private fun stopWith(phase: RidePhase) {
@@ -426,6 +457,10 @@ class Ride(
         val phase = _state.value.phase
         if (phase == RidePhase.WaitingForPeers || phase == RidePhase.Linking) {
             _state.value = _state.value.copy(phase = RidePhase.Riding)
+        }
+        if (linkLostRetry.active) {
+            log("Back with the Host")
+            linkLostRetry.stop()
         }
     }
 
