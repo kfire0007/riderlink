@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="oval">
-    <solid android:color="@color/signal_amber" />
-    <stroke
-        android:width="4dp"
-        android:color="@color/ink_white" />
-</shape>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <stroke android:width="10dp" android:color="@color/halo_amber" />
+        </shape>
+    </item>
+    <item android:bottom="12dp" android:left="12dp" android:right="12dp" android:top="12dp">
+        <shape android:shape="oval">
+            <solid android:color="@color/signal_amber" />
+            <stroke android:width="3dp" android:color="@color/amber_on_container" />
+        </shape>
+    </item>
+</layer-list>

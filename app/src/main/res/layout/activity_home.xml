@@ -4,17 +4,19 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/cockpit_black"
-    android:padding="24dp">
+    android:paddingHorizontal="20dp"
+    android:paddingTop="24dp"
+    android:paddingBottom="20dp">
 
     <TextView
         android:id="@+id/txtBrand"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
-        android:fontFamily="sans-serif-medium"
         android:text="@string/app_name"
+        android:textAppearance="@style/TextAppearance.RiderLink.Overline"
         android:textColor="@color/signal_amber"
-        android:textSize="16sp"
+        android:textSize="12sp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
@@ -23,12 +25,10 @@
         android:id="@+id/txtQuestion"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:fontFamily="sans-serif-condensed"
+        android:layout_marginTop="10dp"
         android:text="@string/home_question"
-        android:textColor="@color/ink_white"
-        android:textSize="32sp"
-        android:textStyle="bold"
+        android:textAppearance="@style/TextAppearance.RiderLink.Display"
+        android:textSize="38sp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/txtBrand" />
@@ -39,102 +39,152 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:text="@string/home_subtitle"
-        android:textColor="@color/ink_slate"
-        android:textSize="15sp"
+        android:textAppearance="@style/TextAppearance.RiderLink.Body.Quiet"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/txtQuestion" />
 
     <TextView
         android:id="@+id/txtRiderName"
-        android:layout_width="0dp"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:background="?attr/selectableItemBackground"
+        android:layout_marginTop="14dp"
+        android:background="@drawable/bg_status_pill"
         android:clickable="true"
         android:focusable="true"
-        android:minHeight="40dp"
+        android:foreground="?attr/selectableItemBackground"
         android:gravity="center_vertical"
-        android:textColor="@color/signal_amber"
-        android:textSize="15sp"
-        app:layout_constraintEnd_toEndOf="parent"
+        android:minHeight="40dp"
+        android:paddingHorizontal="14dp"
+        android:textAppearance="@style/TextAppearance.RiderLink.Value"
+        android:textColor="@color/amber_on_container"
+        android:textSize="14sp"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/txtSubtitle" />
 
+    <!-- I'm riding: the Host -->
     <LinearLayout
         android:id="@+id/btnHostPlate"
         android:layout_width="0dp"
-        android:layout_height="104dp"
-        android:layout_marginTop="24dp"
+        android:layout_height="112dp"
+        android:layout_marginTop="28dp"
         android:background="@drawable/bg_plate_host"
         android:clickable="true"
         android:focusable="true"
+        android:foreground="?attr/selectableItemBackground"
         android:gravity="center_vertical"
-        android:orientation="vertical"
-        android:paddingHorizontal="20dp"
+        android:orientation="horizontal"
+        android:paddingStart="18dp"
+        android:paddingEnd="14dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/txtRiderName">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:text="@string/role_host_title"
-            android:textColor="@color/signal_amber"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+        <ImageView
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_chip_amber"
+            android:importantForAccessibility="no"
+            android:padding="12dp"
+            android:src="@drawable/ic_broadcast"
+            app:tint="@color/cockpit_black" />
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="@string/role_host_desc"
-            android:textColor="@color/ink_slate"
-            android:textSize="14sp" />
+            android:layout_marginStart="16dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/role_host_title"
+                android:textAppearance="@style/TextAppearance.RiderLink.Headline"
+                android:textColor="@color/signal_amber" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="@string/role_host_desc"
+                android:textAppearance="@style/TextAppearance.RiderLink.Caption"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_chevron_right"
+            app:tint="@color/signal_amber" />
     </LinearLayout>
 
+    <!-- I'm on the back: a Peer -->
     <LinearLayout
         android:id="@+id/btnJoinPlate"
         android:layout_width="0dp"
-        android:layout_height="104dp"
-        android:layout_marginTop="16dp"
+        android:layout_height="112dp"
+        android:layout_marginTop="14dp"
         android:background="@drawable/bg_plate_join"
         android:clickable="true"
         android:focusable="true"
+        android:foreground="?attr/selectableItemBackground"
         android:gravity="center_vertical"
-        android:orientation="vertical"
-        android:paddingHorizontal="20dp"
+        android:orientation="horizontal"
+        android:paddingStart="18dp"
+        android:paddingEnd="14dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/btnHostPlate">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:text="@string/role_join_title"
-            android:textColor="@color/ink_white"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+        <ImageView
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_chip_steel"
+            android:importantForAccessibility="no"
+            android:padding="12dp"
+            android:src="@drawable/ic_scan"
+            app:tint="@color/ink_white" />
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="@string/role_join_desc"
-            android:textColor="@color/ink_slate"
-            android:textSize="14sp" />
+            android:layout_marginStart="16dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/role_join_title"
+                android:textAppearance="@style/TextAppearance.RiderLink.Headline" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="@string/role_join_desc"
+                android:textAppearance="@style/TextAppearance.RiderLink.Caption"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_chevron_right"
+            app:tint="@color/ink_slate" />
     </LinearLayout>
 
     <!-- Ride logger (ticket 21): only when a finished ride log exists and the recorder is on -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnShareRideLog"
-        style="@style/Widget.Material3.Button.TextButton"
+        style="@style/Widget.RiderLink.Button.Text"
         android:layout_width="wrap_content"
         android:layout_height="44dp"
+        android:layout_marginBottom="6dp"
         android:text="@string/share_ride_log"
-        android:textColor="@color/signal_amber"
         android:visibility="gone"
         app:layout_constraintBottom_toTopOf="@id/barBatteryReadiness"
         app:layout_constraintEnd_toEndOf="parent"
@@ -144,13 +194,13 @@
         android:id="@+id/barBatteryReadiness"
         android:layout_width="0dp"
         android:layout_height="56dp"
-        android:layout_marginBottom="8dp"
         android:background="@drawable/bg_status_pill"
         android:clickable="true"
         android:focusable="true"
+        android:foreground="?attr/selectableItemBackground"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
+        android:paddingHorizontal="18dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent">
@@ -159,7 +209,8 @@
             android:id="@+id/dotBatteryStatus"
             android:layout_width="10dp"
             android:layout_height="10dp"
-            android:background="@color/live_emerald" />
+            android:background="@drawable/bg_dot"
+            android:backgroundTint="@color/live_emerald" />
 
         <TextView
             android:id="@+id/txtBatteryStatus"
@@ -168,7 +219,7 @@
             android:layout_marginStart="12dp"
             android:layout_weight="1"
             android:text="@string/battery_ready"
-            android:textColor="@color/ink_white"
+            android:textAppearance="@style/TextAppearance.RiderLink.Body"
             android:textSize="14sp" />
 
         <TextView
@@ -176,6 +227,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/battery_open_app_info"
+            android:textAppearance="@style/TextAppearance.RiderLink.Value"
             android:textColor="@color/signal_amber"
             android:textSize="13sp" />
     </LinearLayout>

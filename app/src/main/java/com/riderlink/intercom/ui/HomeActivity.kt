@@ -92,13 +92,13 @@ class HomeActivity : AppCompatActivity() {
     private fun refreshBatteryBanner() {
         val exempt = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(this)
         if (exempt) {
-            binding.dotBatteryStatus.setBackgroundColor(
+            binding.dotBatteryStatus.backgroundTintList = android.content.res.ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.live_emerald)
             )
             binding.txtBatteryStatus.setText(R.string.battery_ready)
             binding.txtBatteryAction.text = ""
         } else {
-            binding.dotBatteryStatus.setBackgroundColor(
+            binding.dotBatteryStatus.backgroundTintList = android.content.res.ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.signal_amber)
             )
             binding.txtBatteryStatus.setText(R.string.battery_setup_needed)

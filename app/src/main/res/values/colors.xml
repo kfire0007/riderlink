@@ -1,13 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="cockpit_black">#000000</color>
-    <color name="panel_asphalt">#141517</color>
-    <color name="panel_pressed">#1F2226</color>
-    <color name="bezel_steel">#272A2E</color>
+    <!-- Cockpit palette. Brand signals stay; neutrals step up in even surface levels. -->
+    <color name="cockpit_black">#0A0B0D</color>
+    <color name="panel_asphalt">#15171A</color>
+    <color name="panel_pressed">#1E2125</color>
+    <color name="panel_raised">#24282D</color>
+    <color name="bezel_steel">#2C3036</color>
+    <color name="bezel_soft">#1F2227</color>
+
     <color name="signal_amber">#F59E0B</color>
+    <color name="amber_container">#261A04</color>
+    <color name="amber_on_container">#FCD34D</color>
     <color name="live_emerald">#22C55E</color>
+    <color name="emerald_container">#0A2216</color>
+    <color name="emerald_on_container">#86EFAC</color>
     <color name="cutoff_crimson">#EF4444</color>
+    <color name="crimson_container">#2A0E10</color>
+    <color name="crimson_on_container">#FCA5A5</color>
+
     <color name="ink_white">#F8FAFC</color>
     <color name="ink_slate">#94A3B8</color>
+    <color name="ink_dim">#64748B</color>
     <color name="qr_frame_white">#FFFFFF</color>
+
+    <!-- Halo rings around the cockpit switch -->
+    <color name="halo_emerald">#3322C55E</color>
+    <color name="halo_crimson">#33EF4444</color>
+    <color name="halo_amber">#40F59E0B</color>
+    <color name="halo_steel">#222C3036</color>
 </resources>

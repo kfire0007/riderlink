@@ -25,14 +25,14 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_status_pill"
                 android:orientation="vertical"
-                android:padding="10dp">
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="10dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/pill_link"
-                    android:textColor="@color/ink_slate"
-                    android:textSize="11sp" />
+                    android:textAppearance="@style/TextAppearance.RiderLink.Overline" />
 
                 <TextView
                     android:id="@+id/txtPillLink"
@@ -41,8 +41,10 @@
                     android:fontFeatureSettings="tnum"
                     android:text="Connected"
                     android:textColor="@color/live_emerald"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:layout_marginTop="3dp"
+                    android:textAppearance="@style/TextAppearance.RiderLink.Value"
+                    android:singleLine="true"
+                    android:ellipsize="end" />
             </LinearLayout>
 
             <LinearLayout
@@ -52,14 +54,14 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_status_pill"
                 android:orientation="vertical"
-                android:padding="10dp">
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="10dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/pill_audio"
-                    android:textColor="@color/ink_slate"
-                    android:textSize="11sp" />
+                    android:textAppearance="@style/TextAppearance.RiderLink.Overline" />
 
                 <TextView
                     android:id="@+id/txtPillAudio"
@@ -67,8 +69,10 @@
                     android:layout_height="wrap_content"
                     android:text="Speaker"
                     android:textColor="@color/ink_white"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:layout_marginTop="3dp"
+                    android:textAppearance="@style/TextAppearance.RiderLink.Value"
+                    android:singleLine="true"
+                    android:ellipsize="end" />
             </LinearLayout>
 
             <LinearLayout
@@ -77,14 +81,14 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_status_pill"
                 android:orientation="vertical"
-                android:padding="10dp">
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="10dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/pill_mode"
-                    android:textColor="@color/ink_slate"
-                    android:textSize="11sp" />
+                    android:textAppearance="@style/TextAppearance.RiderLink.Overline" />
 
                 <TextView
                     android:id="@+id/txtPillMode"
@@ -92,8 +96,10 @@
                     android:layout_height="wrap_content"
                     android:text="@string/mode_hands_free"
                     android:textColor="@color/ink_white"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:layout_marginTop="3dp"
+                    android:textAppearance="@style/TextAppearance.RiderLink.Value"
+                    android:singleLine="true"
+                    android:ellipsize="end" />
             </LinearLayout>
         </LinearLayout>
 
@@ -109,21 +115,27 @@
 
             <TextView
                 android:id="@+id/txtRecordingBadge"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
+                android:background="@drawable/bg_badge_rec"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="8dp"
                 android:text="@string/recording_badge"
-                android:textColor="@color/cutoff_crimson"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:textAppearance="@style/TextAppearance.RiderLink.Value"
+                android:textColor="@color/crimson_on_container"
+                android:textSize="13sp" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnMarkRide"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.RiderLink.Button.Secondary"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
-                android:text="@string/mark_ride_button"
-                android:textColor="@color/ink_white" />
+                android:text="@string/mark_ride_button" />
         </LinearLayout>
 
         <!-- CONDITIONAL ALERT STRIP -->
@@ -133,8 +145,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:background="@drawable/bg_alert_strip"
-            android:padding="12dp"
-            android:textColor="@color/signal_amber"
+            android:padding="14dp"
+            android:textColor="@color/amber_on_container"
             android:textSize="14sp"
             android:visibility="gone" />
 
@@ -144,9 +156,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:background="@color/panel_asphalt"
+            android:background="@drawable/bg_card"
             android:orientation="vertical"
-            android:padding="12dp"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="8dp"
             android:visibility="gone">
 
             <TextView
@@ -154,8 +168,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/roster_title"
-                android:textColor="@color/ink_slate"
-                android:textSize="12sp" />
+                android:textAppearance="@style/TextAppearance.RiderLink.Overline" />
 
             <LinearLayout
                 android:id="@+id/rosterList"
@@ -167,9 +180,9 @@
         <!-- CENTER SIGNATURE COCKPIT SWITCH -->
         <LinearLayout
             android:id="@+id/btnCockpitCenter"
-            android:layout_width="216dp"
-            android:layout_height="216dp"
-            android:layout_marginTop="24dp"
+            android:layout_width="236dp"
+            android:layout_height="236dp"
+            android:layout_marginTop="28dp"
             android:background="@drawable/bg_cockpit_ring_live"
             android:clickable="true"
             android:focusable="true"
@@ -181,12 +194,10 @@
                 android:id="@+id/txtCenterPrimary"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-condensed"
                 android:gravity="center"
                 android:text="@string/mic_live"
-                android:textColor="@color/ink_white"
-                android:textSize="26sp"
-                android:textStyle="bold" />
+                android:textAppearance="@style/TextAppearance.RiderLink.Display"
+                android:textSize="30sp" />
 
             <TextView
                 android:id="@+id/txtCenterSub"
@@ -204,28 +215,26 @@
             android:id="@+id/toggleTalkMode"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:checkedButton="@+id/btnModeHandsFree"
+            android:layout_marginTop="28dp"
+            app:checkedButton="@+id/btnModeHandsFree"
             app:selectionRequired="true"
             app:singleSelection="true">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnModeHandsFree"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.RiderLink.Button.Segment"
                 android:layout_width="0dp"
                 android:layout_height="56dp"
                 android:layout_weight="1"
-                android:text="@string/mode_hands_free"
-                android:textColor="@color/ink_white" />
+                android:text="@string/mode_hands_free" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnModePtt"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.RiderLink.Button.Segment"
                 android:layout_width="0dp"
                 android:layout_height="56dp"
                 android:layout_weight="1"
-                android:text="@string/mode_ptt"
-                android:textColor="@color/ink_white" />
+                android:text="@string/mode_ptt" />
         </com.google.android.material.button.MaterialButtonToggleGroup>
 
         <!-- MIC SENSITIVITY (docs/adr/0004): how easily this rider's voice counts as speaking -->
@@ -234,57 +243,53 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:background="@drawable/bg_status_pill"
+            android:background="@drawable/bg_card"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="16dp">
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/mic_sensitivity_label"
-                android:textColor="@color/ink_white"
-                android:textSize="14sp" />
+                android:textAppearance="@style/TextAppearance.RiderLink.Caption" />
 
             <com.google.android.material.button.MaterialButtonToggleGroup
                 android:id="@+id/toggleMicSensitivity"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="10dp"
                 app:selectionRequired="true"
                 app:singleSelection="true">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMicLow"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.RiderLink.Button.Segment"
                     android:layout_width="0dp"
                     android:layout_height="48dp"
                     android:layout_weight="1"
                     android:paddingStart="0dp"
                     android:paddingEnd="0dp"
-                    android:text="@string/mic_sensitivity_low"
-                    android:textColor="@color/ink_white" />
+                    android:text="@string/mic_sensitivity_low" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMicNormal"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.RiderLink.Button.Segment"
                     android:layout_width="0dp"
                     android:layout_height="48dp"
                     android:layout_weight="1"
                     android:paddingStart="0dp"
                     android:paddingEnd="0dp"
-                    android:text="@string/mic_sensitivity_normal"
-                    android:textColor="@color/ink_white" />
+                    android:text="@string/mic_sensitivity_normal" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMicHigh"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.RiderLink.Button.Segment"
                     android:layout_width="0dp"
                     android:layout_height="48dp"
                     android:layout_weight="1"
                     android:paddingStart="0dp"
                     android:paddingEnd="0dp"
-                    android:text="@string/mic_sensitivity_high"
-                    android:textColor="@color/ink_white" />
+                    android:text="@string/mic_sensitivity_high" />
             </com.google.android.material.button.MaterialButtonToggleGroup>
         </LinearLayout>
 
@@ -294,17 +299,16 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:background="@drawable/bg_status_pill"
+            android:background="@drawable/bg_card"
             android:orientation="vertical"
-            android:padding="14dp"
+            android:padding="16dp"
             android:visibility="gone">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/music_title"
-                android:textColor="@color/ink_slate"
-                android:textSize="12sp" />
+                android:textAppearance="@style/TextAppearance.RiderLink.Overline" />
 
             <TextView
                 android:id="@+id/txtNowPlaying"
@@ -326,20 +330,18 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMusicAdd"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.RiderLink.Button.Secondary"
                     android:layout_width="0dp"
                     android:layout_height="56dp"
                     android:layout_weight="1.6"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="@string/music_add"
-                    android:textColor="@color/ink_white"
-                    app:icon="@drawable/ic_music_add"
-                    app:iconTint="@color/ink_white" />
+                    app:icon="@drawable/ic_music_add" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMusicPrevious"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.RiderLink.Button.Secondary"
                     android:layout_width="0dp"
                     android:layout_height="56dp"
                     android:layout_marginStart="8dp"
@@ -351,12 +353,11 @@
                     android:paddingEnd="0dp"
                     app:icon="@drawable/ic_music_previous"
                     app:iconGravity="textStart"
-                    app:iconPadding="0dp"
-                    app:iconTint="@color/ink_white" />
+                    app:iconPadding="0dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMusicPlay"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.RiderLink.Button.Secondary"
                     android:layout_width="0dp"
                     android:layout_height="56dp"
                     android:layout_marginStart="8dp"
@@ -368,12 +369,11 @@
                     android:paddingEnd="0dp"
                     app:icon="@drawable/ic_music_play"
                     app:iconGravity="textStart"
-                    app:iconPadding="0dp"
-                    app:iconTint="@color/ink_white" />
+                    app:iconPadding="0dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMusicNext"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.RiderLink.Button.Secondary"
                     android:layout_width="0dp"
                     android:layout_height="56dp"
                     android:layout_marginStart="8dp"
@@ -385,8 +385,7 @@
                     android:paddingEnd="0dp"
                     app:icon="@drawable/ic_music_next"
                     app:iconGravity="textStart"
-                    app:iconPadding="0dp"
-                    app:iconTint="@color/ink_white" />
+                    app:iconPadding="0dp" />
             </LinearLayout>
 
             <TextView
@@ -395,73 +394,66 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:text="@string/music_level_label"
-                android:textColor="@color/ink_slate"
-                android:textSize="12sp" />
+                android:textAppearance="@style/TextAppearance.RiderLink.Caption" />
 
             <com.google.android.material.button.MaterialButtonToggleGroup
                 android:id="@+id/toggleMusicLevel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="10dp"
                 app:selectionRequired="true"
                 app:singleSelection="true">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMusicOff"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.RiderLink.Button.Segment"
                     android:layout_width="0dp"
                     android:layout_height="48dp"
                     android:layout_weight="1"
                     android:paddingStart="0dp"
                     android:paddingEnd="0dp"
-                    android:text="@string/music_level_off"
-                    android:textColor="@color/ink_white" />
+                    android:text="@string/music_level_off" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMusicLow"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.RiderLink.Button.Segment"
                     android:layout_width="0dp"
                     android:layout_height="48dp"
                     android:layout_weight="1"
                     android:paddingStart="0dp"
                     android:paddingEnd="0dp"
-                    android:text="@string/music_level_low"
-                    android:textColor="@color/ink_white" />
+                    android:text="@string/music_level_low" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMusicMedium"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.RiderLink.Button.Segment"
                     android:layout_width="0dp"
                     android:layout_height="48dp"
                     android:layout_weight="1"
                     android:paddingStart="0dp"
                     android:paddingEnd="0dp"
-                    android:text="@string/music_level_medium"
-                    android:textColor="@color/ink_white" />
+                    android:text="@string/music_level_medium" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMusicFull"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.RiderLink.Button.Segment"
                     android:layout_width="0dp"
                     android:layout_height="48dp"
                     android:layout_weight="1"
                     android:paddingStart="0dp"
                     android:paddingEnd="0dp"
-                    android:text="@string/music_level_full"
-                    android:textColor="@color/ink_white" />
+                    android:text="@string/music_level_full" />
             </com.google.android.material.button.MaterialButtonToggleGroup>
         </LinearLayout>
 
         <!-- INVITE (spec 8.4): the Host of a Group ride invites another rider mid-ride -->
         <com.google.android.material.button.MaterialButton
+            style="@style/Widget.RiderLink.Button.Primary"
             android:id="@+id/btnInvite"
             android:layout_width="match_parent"
             android:layout_height="56dp"
             android:layout_marginTop="18dp"
-            android:backgroundTint="@color/signal_amber"
             android:text="@string/invite_button"
-            android:textColor="@color/cockpit_black"
-            android:textStyle="bold"
             android:visibility="gone" />
 
         <!-- DIAGNOSTICS & END RIDE ACTIONS -->
@@ -473,23 +465,20 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnToggleDiagnostics"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.RiderLink.Button.Secondary"
                 android:layout_width="0dp"
                 android:layout_height="56dp"
                 android:layout_weight="1"
-                android:text="@string/diagnostics_button"
-                android:textColor="@color/ink_white" />
+                android:text="@string/diagnostics_button" />
 
             <com.google.android.material.button.MaterialButton
+                style="@style/Widget.RiderLink.Button.Danger"
                 android:id="@+id/btnEndRide"
                 android:layout_width="0dp"
                 android:layout_height="56dp"
                 android:layout_marginStart="12dp"
                 android:layout_weight="1"
-                android:backgroundTint="@color/cutoff_crimson"
-                android:text="@string/end_ride_button"
-                android:textColor="@color/ink_white"
-                android:textStyle="bold" />
+                android:text="@string/end_ride_button" />
         </LinearLayout>
 
         <include
