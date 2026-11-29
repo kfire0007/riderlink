@@ -114,8 +114,12 @@ class Ride(
             log("Retrying the lost link to the Host")
             onRetry()
         },
-        giveUp = ::onGiveUpOnHost
+        giveUp = ::onGiveUpOnHost,
+        onAttempts = { n -> if (_state.value.rejoinAttempts != n) _state.value = _state.value.copy(rejoinAttempts = n) }
     )
+
+    /** Host: a pending restart of a hotspot Android shut down. */
+    private var hotspotRestart: Cancellable? = null
 
     // --- Commands --------------------------------------------------------------------------
 
@@ -431,6 +435,8 @@ class Ride(
     private fun finishIdle(outcome: RideOutcome) {
         log("Ride over: $outcome")
         linkLostRetry.stop()
+        hotspotRestart?.cancel()
+        hotspotRestart = null
         releaseAll()
         currentCommand = null
         _state.value = RideState(lastOutcome = outcome)
@@ -445,6 +451,24 @@ class Ride(
     private fun networkLost(message: String) {
         stopWith(RidePhase.NetworkLost(message))
         if (_state.value.role == RideRole.PEER) linkLostRetry.onLinkLost()
+    }
+
+    /**
+     * Host: Android shuts a private hotspot down a few minutes after the last rider leaves (second
+     * road test: 6 and 9 minutes), and a new one gets a new name and password. Start the new one at
+     * once, so the Host shows its new code (the ride screen goes back to the invitation) instead of
+     * sitting on "Network lost". A Peer coming back scans it; see [RideState.rejoinAttempts].
+     */
+    private fun restartHotspotSoon() {
+        if (_state.value.role != RideRole.HOST) return
+        hotspotRestart?.cancel()
+        hotspotRestart = scheduler.postDelayed(HOTSPOT_RESTART_DELAY_MS) {
+            hotspotRestart = null
+            // Only if nothing happened since: no Retry by hand, no End ride.
+            if (_state.value.phase !is RidePhase.NetworkLost || _state.value.role != RideRole.HOST) return@postDelayed
+            log("Restarting the hotspot Android stopped")
+            onRetry()
+        }
     }
 
     /** Lets go of everything but keeps the ride (role, network kind) so it can be retried. */
@@ -732,6 +756,7 @@ class Ride(
 
         override fun onLost() = onScheduler(myEpoch) {
             networkLost("Android stopped the Hotspot.")
+            restartHotspotSoon()
         }
     }
 
@@ -803,6 +828,9 @@ class Ride(
     }
 
     companion object {
+        /** How soon the Host starts a new hotspot after Android stopped its last one. */
+        const val HOTSPOT_RESTART_DELAY_MS = 1_500L
+
         /** How long a ride waits for its goodbyes to go out before releasing the network. */
         const val GOODBYE_GRACE_MS = 250L
         const val STATS_INTERVAL_MS = 1_000L

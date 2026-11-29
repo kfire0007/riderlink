@@ -15,6 +15,8 @@ internal class LinkLostRetry(
     private val scheduler: RideScheduler,
     private val retry: () -> Unit,
     private val giveUp: () -> Unit,
+    /** How many retries this spell has scheduled so far (0 when it ends). */
+    private val onAttempts: (Int) -> Unit = {},
     private val retryDelaysMs: List<Long> = RETRY_DELAYS_MS,
     private val giveUpAfterMs: Long = GIVE_UP_AFTER_MS
 ) {
@@ -63,6 +65,7 @@ internal class LinkLostRetry(
         retryTimer = null
         giveUpTimer?.cancel()
         giveUpTimer = null
+        if (retriesScheduled != 0) onAttempts(0)
         retriesScheduled = 0
     }
 
@@ -70,6 +73,7 @@ internal class LinkLostRetry(
         retryTimer?.cancel()
         val delay = retryDelaysMs[minOf(retriesScheduled, retryDelaysMs.lastIndex)]
         retriesScheduled++
+        onAttempts(retriesScheduled)
         val myGeneration = generation
         retryTimer = scheduler.postDelayed(delay) {
             if (myGeneration != generation) return@postDelayed

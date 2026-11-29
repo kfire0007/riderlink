@@ -198,6 +198,17 @@ class RideActivity : AppCompatActivity() {
     /** The alert's action: Retry when the link is gone, the call-volume slider when it is low. */
     private fun onAlertAction() {
         val ride = app.ride.state.value
+        if (ride.role == RideRole.PEER && ride.rejoinAttempts >= RESCAN_AFTER_ATTEMPTS &&
+            (ride.phase is RidePhase.NetworkLost || ride.phase is RidePhase.Failed)
+        ) {
+            // Scan the Host's new code: joining it starts the new ride and stops the old retries. The
+            // retries go on meanwhile; if the old link comes back, the pairing screen opens the ride again.
+            if (leaving) return
+            leaving = true
+            startActivity(Intent(this, PairActivity::class.java).apply { putExtra(PairActivity.EXTRA_ROLE, RideRole.PEER.name) })
+            finish()
+            return
+        }
         if (callVolumeIsLow()) {
             // Show Android's own call-volume slider so the rider can turn it up.
             audioManager.adjustStreamVolume(AudioManager.STREAM_VOICE_CALL, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
@@ -472,6 +483,10 @@ class RideActivity : AppCompatActivity() {
             talk.isLocalCallPaused -> Alert(getString(R.string.warn_local_on_call))
             talk.isPeerOnCall -> Alert(getString(R.string.warn_peer_on_call))
             ride.youAreHostMuted -> Alert(getString(R.string.warn_you_are_host_muted), error = true)
+            // A Peer that keeps failing to get back: the Host has probably restarted its hotspot with a new name.
+            ride.role == RideRole.PEER && ride.rejoinAttempts >= RESCAN_AFTER_ATTEMPTS &&
+                (phase is RidePhase.NetworkLost || phase is RidePhase.Failed) ->
+                Alert(getString(R.string.warn_rescan_host), error = true, action = R.string.alert_scan)
             phase is RidePhase.NetworkLost -> Alert(phase.message, error = true, action = R.string.alert_retry)
             phase is RidePhase.Failed -> Alert(phase.message, error = true, action = R.string.alert_retry)
             ride.links.isNotEmpty() && !ride.anyLinked -> Alert(getString(R.string.warn_reconnecting), error = true)
@@ -762,6 +777,9 @@ class RideActivity : AppCompatActivity() {
         var rideStartedAt = 0L
 
         const val STATE_POCKET = "pocket_mode"
+
+        /** After this many failed tries to get back (about 20 s), offer to scan the Host's new code. */
+        const val RESCAN_AFTER_ATTEMPTS = 3
 
         /** The talk switch ring: silent below the floor, full at the top. */
         const val MIC_RING_FLOOR_DB = -55f

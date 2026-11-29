@@ -143,7 +143,13 @@ data class RideState(
      * Riders may play/pause and skip the group music from their phones. Host: its own switch
      * (kept on the phone, off by default). Peer: what the Host's Roster says (false until it says).
      */
-    val musicControlAllowed: Boolean = false
+    val musicControlAllowed: Boolean = false,
+    /**
+     * Peer: how many times it has retried the lost link to the Host in this spell (0 while linked).
+     * After a few, the Host may well have restarted its hotspot with a new name, so the ride screen
+     * offers to scan its new code.
+     */
+    val rejoinAttempts: Int = 0
 ) {
     val isIdle: Boolean get() = phase == RidePhase.Idle
     val anyLinked: Boolean get() = links.any { it.status == LinkStatus.LINKED }

@@ -53,6 +53,58 @@ class LinkLostRetryTest {
     }
 
     @Test
+    fun thePeerCountsItsTries_soTheScreenCanOfferARescan_andForgetsThemOnceBack() {
+        peerRidingThenLosesTheHost()
+        assertEquals(1, state.rejoinAttempts) // the first retry is scheduled
+        scheduler.advanceBy(3_000); attemptFails()
+        assertEquals(2, state.rejoinAttempts)
+        scheduler.advanceBy(6_000); attemptFails()
+        assertEquals(3, state.rejoinAttempts)
+
+        scheduler.advanceBy(12_000)
+        joiner.events!!.onJoined(JoinedNetwork("192.168.49.1", FakeBoundNetwork)); drain()
+        dialer.linkUp(); drain()
+        assertEquals(RidePhase.Riding, state.phase)
+        assertEquals(0, state.rejoinAttempts)
+    }
+
+    @Test
+    fun aHostWhoseHotspotAndroidStopped_startsANewOneByItself() {
+        ride.host(NetworkKind.HOTSPOT); drain()
+        hotspot.ready(); drain()
+        android.linkUp(); drain()
+        hotspot.lose(); drain()
+        assertTrue(state.phase is RidePhase.NetworkLost)
+        assertEquals(1, hotspot.startCount)
+
+        scheduler.advanceBy(Ride.HOTSPOT_RESTART_DELAY_MS)
+        assertEquals("a new hotspot", 2, hotspot.startCount)
+        hotspot.ready(ssid = "DIRECT-new"); drain()
+        assertEquals(RidePhase.WaitingForPeers, state.phase)
+        assertEquals("DIRECT-new", state.invitation!!.wifi!!.ssid)
+        assertEquals("the Host never counts rejoin tries", 0, state.rejoinAttempts)
+    }
+
+    @Test
+    fun aHostWhoEndsTheRide_orRetriesByHand_getsNoSecondRestart() {
+        ride.host(NetworkKind.HOTSPOT); drain()
+        hotspot.ready(); drain()
+        hotspot.lose(); drain()
+        ride.end(); drain()
+        scheduler.advanceBy(Ride.HOTSPOT_RESTART_DELAY_MS * 2)
+        assertEquals(1, hotspot.startCount)
+        assertEquals(RidePhase.Idle, state.phase)
+
+        ride.host(NetworkKind.HOTSPOT); drain()
+        hotspot.ready(); drain()
+        hotspot.lose(); drain()
+        ride.retry(); drain()
+        val starts = hotspot.startCount
+        scheduler.advanceBy(Ride.HOTSPOT_RESTART_DELAY_MS * 2)
+        assertEquals("only the Retry by hand", starts, hotspot.startCount)
+    }
+
+    @Test
     fun retriesAfter3_6_12_20_thenEvery30Seconds() {
         peerRidingThenLosesTheHost()
         val joinsBefore = joiner.joined.size
@@ -187,17 +239,21 @@ class LinkLostRetryTest {
     }
 
     @Test
-    fun theHost_neverRetriesByItself() {
+    fun theHost_restartsItsHotspotOnce_butNeverBacksOffOrGivesUpLikeAPeer() {
         ride.host(NetworkKind.HOTSPOT); drain()
         hotspot.ready(); drain()
         android.linkUp(); drain()
         hotspot.lose(); drain()
         assertTrue(state.phase is RidePhase.NetworkLost)
 
+        scheduler.advanceBy(Ride.HOTSPOT_RESTART_DELAY_MS)
+        assertEquals("one restart", 2, hotspot.startCount)
+        hotspot.fail(); drain() // the new hotspot couldn't start: the Host taps Retry itself
+
         scheduler.advanceBy(LinkLostRetry.GIVE_UP_AFTER_MS * 2)
 
-        assertEquals(1, hotspot.startCount)
-        assertTrue(state.phase is RidePhase.NetworkLost)
+        assertEquals(2, hotspot.startCount)
+        assertTrue(state.phase is RidePhase.Failed)
         assertEquals(RideRole.HOST, state.role)
     }
 }
