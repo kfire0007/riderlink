@@ -124,7 +124,7 @@ class UdpGroupGateway(
             val code = when (control) {
                 PeerControl.ON_CALL -> ControlCode.PEER_ON_CALL
                 PeerControl.CALL_ENDED -> ControlCode.PEER_CALL_ENDED
-                PeerControl.MUTED, PeerControl.UNMUTED -> return
+                PeerControl.MUTED, PeerControl.UNMUTED, PeerControl.AWAY, PeerControl.BACK -> return
             }
             io.execute { owner.sendControl(this, code, null) }
         }

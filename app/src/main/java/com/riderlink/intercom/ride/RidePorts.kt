@@ -84,7 +84,13 @@ enum class PeerControl {
     ON_CALL,
     CALL_ENDED,
     MUTED,
-    UNMUTED
+    UNMUTED,
+
+    /** A Safari peer's page went hidden (iPhone locked or another app in front): the rider is Away. */
+    AWAY,
+
+    /** The page is back in front. */
+    BACK
 }
 
 data class LinkStats(

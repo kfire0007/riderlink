@@ -77,7 +77,7 @@ class SafariPeerGateway(
             val text = when (control) {
                 PeerControl.ON_CALL -> "ctrl:peer_on_call"
                 PeerControl.CALL_ENDED -> "ctrl:peer_call_ended"
-                PeerControl.MUTED, PeerControl.UNMUTED -> return // the page does not show the Host's mute
+                PeerControl.MUTED, PeerControl.UNMUTED, PeerControl.AWAY, PeerControl.BACK -> return // not sent to the page
             }
             io.execute { server.sendTextControl(text) }
         }
@@ -138,8 +138,15 @@ class SafariPeerGateway(
                     }
                     "ctrl:muted" -> s.events.onControl(s, PeerControl.MUTED)
                     "ctrl:unmuted" -> s.events.onControl(s, PeerControl.UNMUTED)
+                    "ctrl:hidden" -> s.events.onControl(s, PeerControl.AWAY)
+                    "ctrl:visible" -> s.events.onControl(s, PeerControl.BACK)
                     // A web page can't tell AirPods from the speaker: Safari riders count as on a headset.
-                    else -> parseMusicLevel(message)?.let { s.events.onMusicPref(s, it, onSpeaker = false) }
+                    else -> if (message.startsWith(LOG_PREFIX)) {
+                        // The page's lifecycle log (spec section 9): into the app's log, for the first iPhone ride.
+                        log("Safari page: " + message.removePrefix(LOG_PREFIX).take(300))
+                    } else {
+                        parseMusicLevel(message)?.let { s.events.onMusicPref(s, it, onSpeaker = false) }
+                    }
                 }
             }
 
@@ -186,3 +193,4 @@ internal fun parseMusicLevel(message: String): MusicLevel? {
 }
 
 private const val MUSIC_CONTROL_PREFIX = "ctrl:music:"
+private const val LOG_PREFIX = "ctrl:log:"

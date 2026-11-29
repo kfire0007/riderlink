@@ -65,7 +65,7 @@ class RiderLinkApp : Application() {
                 openKeystore = { resources.openRawResource(R.raw.riderlink_local) },
                 keystorePassword = "riderlink",
                 loadHtmlBytes = { assets.open("web/index.html").use { it.readBytes() } },
-                log = { Log.w(TAG, it) }
+                log = { AppLog.i(it) }
             ),
             hostDialer = UdpHostDialer(io, identity = { profile.joinRequest() }),
             voiceReceiver = { link, codecId, sequence, senderTimeMs, bytes, offset, length ->

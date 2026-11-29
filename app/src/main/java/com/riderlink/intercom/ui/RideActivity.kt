@@ -417,7 +417,7 @@ class RideActivity : AppCompatActivity() {
         for (rider in roster) {
             val badges = buildList {
                 if (rider.speaking) add(getString(R.string.roster_speaking))
-                if (rider.reconnecting) add(getString(R.string.roster_reconnecting))
+                if (rider.away) add(getString(R.string.roster_away)) else if (rider.reconnecting) add(getString(R.string.roster_reconnecting))
                 if (rider.onCall) add(getString(R.string.roster_on_call))
                 if (rider.hostMuted) add(getString(R.string.roster_muted))
                 if (rider.recording) add(getString(R.string.roster_recording))
@@ -429,7 +429,7 @@ class RideActivity : AppCompatActivity() {
             }
             val color = when {
                 rider.hostMuted -> R.color.ink_slate
-                rider.reconnecting -> R.color.signal_amber
+                rider.away || rider.reconnecting -> R.color.signal_amber
                 rider.speaking -> R.color.live_emerald
                 else -> R.color.ink_white
             }

@@ -116,6 +116,7 @@
     <string name="roster_host">%1$s (rider)</string>
     <string name="roster_speaking">speaking</string>
     <string name="roster_reconnecting">reconnecting</string>
+    <string name="roster_away">away (Safari hidden)</string>
     <string name="roster_on_call">on a call</string>
     <string name="roster_recording">recording</string>
     <string name="recording_badge">● Recording this ride</string>

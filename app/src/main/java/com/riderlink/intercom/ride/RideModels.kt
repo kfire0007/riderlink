@@ -90,7 +90,9 @@ data class RideLink(
     val kind: LinkKind,
     val status: LinkStatus,
     val onCall: Boolean = false,
-    val muted: Boolean = false
+    val muted: Boolean = false,
+    /** A Safari peer whose page is hidden (spec section 9). */
+    val away: Boolean = false
 )
 
 sealed interface RideOutcome {
@@ -112,7 +114,9 @@ data class RosterRider(
     val onCall: Boolean = false,
     val hostMuted: Boolean = false,
     /** This rider's phone is recording the ride (ride logger). */
-    val recording: Boolean = false
+    val recording: Boolean = false,
+    /** A Safari peer whose page is hidden: their voice stops until they bring Safari back. */
+    val away: Boolean = false
 )
 
 data class RideState(

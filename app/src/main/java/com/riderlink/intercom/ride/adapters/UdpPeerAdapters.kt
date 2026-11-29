@@ -50,7 +50,7 @@ private class UdpPeerLink(private val io: Executor) : PeerLink {
         val code = when (control) {
             PeerControl.ON_CALL -> ControlCode.PEER_ON_CALL
             PeerControl.CALL_ENDED -> ControlCode.PEER_CALL_ENDED
-            PeerControl.MUTED, PeerControl.UNMUTED -> return // not part of the UDP protocol yet
+            PeerControl.MUTED, PeerControl.UNMUTED, PeerControl.AWAY, PeerControl.BACK -> return // not part of the UDP protocol yet
         }
         io.execute { runCatching { transport.sendControl(code) } }
     }

@@ -123,6 +123,35 @@ class RideRosterTest {
     }
 
     @Test
+    fun anIphoneWhosePageIsHidden_isAway_forEveryone_untilItIsBack() {
+        val (ana) = hostWith(1 to "Ana")
+        safari.linkUp(); drain()
+        safari.control(PeerControl.AWAY); drain()
+        assertTrue(state.roster.single { it.isSafari }.away)
+        val entry = ana.rostersSent.last().entries.single { it.has(RosterEntry.SAFARI) }
+        assertFalse("Away is neither connected nor reconnecting", entry.has(RosterEntry.CONNECTED) || entry.has(RosterEntry.RECONNECTING))
+        safari.reconnecting(); drain() // the socket drops while hidden: still Away, never dropped
+        assertTrue(state.roster.single { it.isSafari }.away)
+        safari.control(PeerControl.BACK); drain()
+        assertFalse(state.roster.single { it.isSafari }.away)
+    }
+
+    @Test
+    fun aPeerReadsAwayFromTheHostsRoster() {
+        joinAndLinkForAway()
+        dialer.roster(RosterSync(1, listOf(
+            RosterEntry(0, "Kenneth", RosterEntry.HOST or RosterEntry.CONNECTED),
+            RosterEntry(SAFARI_RIDER_ID, "iPhone", RosterEntry.SAFARI)
+        )), yourId = 1); drain()
+        assertTrue(state.roster.single { it.isSafari }.away)
+    }
+
+    private fun joinAndLinkForAway() {
+        ride.join(PairingInvitation(null, "192.168.1.20", 49152, 1234), JoinVia.CURRENT_WIFI); drain()
+        dialer.linkUp(); drain()
+    }
+
+    @Test
     fun speakingAndCallsShowInTheRoster_andTheChangeIsSentAtOnce() {
         val (ana, _) = hostWith(1 to "Ana", 2 to "Ben")
         val before = ana.rostersSent.size

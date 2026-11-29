@@ -84,6 +84,12 @@
   .row button { flex: 1; height: 54px; font-size: 15px; }
   .hidden { display: none !important; }
 
+  #resumeOverlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.92); z-index: 100;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: var(--white); font-size: 22px; font-weight: 700; text-align: center; padding: 24px;
+  }
+  #resumeOverlay .sub { font-size: 14px; font-weight: 400; color: var(--slate); margin-top: 10px; }
   #pocketOverlay {
     position: fixed; inset: 0; background: #000000; z-index: 99;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -98,7 +104,7 @@
     <h1>Join the ride</h1>
     <p class="sub">Offline iPhone voice link</p>
     <div class="card notice">
-      Keep Safari open during the ride. Tap <strong>Pocket mode</strong> after joining to dim the screen while keeping your mic active.
+      Don't lock your iPhone or switch apps during the ride: your mic stops. Use <strong>Pocket mode</strong> to dim the screen.
     </div>
     <div class="card">
       <label for="tokenInput">4-digit session code</label>
@@ -121,6 +127,7 @@
     </div>
 
     <div id="rideAlert" class="card notice hidden"></div>
+    <div id="returnBanner" class="card notice hidden">Your mic was off while Safari was hidden. Use Pocket mode instead of locking.</div>
 
     <div class="center-wrap">
       <div id="ringBtn" class="ring">
@@ -149,6 +156,11 @@
   </div>
 </div>
 
+<div id="resumeOverlay" class="hidden">
+  <div id="resumeTitle">Tap to resume</div>
+  <div id="resumeSub" class="sub">iPhone paused RiderLink while Safari was hidden.</div>
+</div>
+
 <div id="pocketOverlay" class="hidden">
   <div>Pocket mode active</div>
   <div style="margin-top:8px;font-size:12px;">Double-tap screen to wake</div>
@@ -171,6 +183,10 @@
   const btnHf = document.getElementById('btnHf');
   const btnPtt = document.getElementById('btnPtt');
   const pocketOverlay = document.getElementById('pocketOverlay');
+  const resumeOverlay = document.getElementById('resumeOverlay');
+  const resumeTitle = document.getElementById('resumeTitle');
+  const resumeSub = document.getElementById('resumeSub');
+  const returnBanner = document.getElementById('returnBanner');
   const musicButtons = Array.from(document.querySelectorAll('#musicSeg button'));
 
   // The rider's group-music level (the app's Off/Low/Medium/Full); remembered on this phone.
@@ -209,6 +225,21 @@
   let reconnectTimer = null;
   let lastPocketTap = 0;
 
+  // Lifecycle (spec section 9): what iOS does to the page when it is hidden, and getting back.
+  let currentToken = null;
+  let lastPongAt = 0;
+  let connectTimer = null;
+  let connectFailures = 0;
+  let watchdog = null;
+  let lastWatchTick = 0;
+  let wakeLockDenied = false;
+  let micPaused = false;
+  let peerOnCall = false;
+  let wasHidden = false;
+  let resuming = false;
+  let bannerTimer = null;
+  const lifeLog = [];
+
   // Fractional phase-continuous resampling + pre-allocated 20 ms Int16 frame buffer
   let resamplePos = 0;
   let lastSample = 0;
@@ -227,6 +258,15 @@
     hbTimer = null;
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
+    clearTimeout(connectTimer);
+    connectTimer = null;
+    clearInterval(watchdog);
+    watchdog = null;
+    connectFailures = 0;
+    micPaused = false;
+    peerOnCall = false;
+    resumeOverlay.classList.add('hidden');
+    returnBanner.classList.add('hidden');
     if (ws) {
       const sock = ws;
       ws = null;
@@ -289,12 +329,33 @@
   }
 
   function connectWs(token) {
+    currentToken = token;
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = `${proto}//${location.host}/ws?token=${encodeURIComponent(token)}`;
     ws = new WebSocket(url);
     ws.binaryType = 'arraybuffer';
+    // On iOS 26 a new socket to a LAN address can hang in CONNECTING for good: give it 4 s.
+    clearTimeout(connectTimer);
+    const attempt = ws;
+    connectTimer = setTimeout(() => {
+      if (ws !== attempt || attempt.readyState !== WebSocket.CONNECTING) return;
+      connectFailures++;
+      life('connect timed out (' + connectFailures + ')');
+      ws = null;
+      attempt.onclose = null;
+      try { attempt.close(); } catch (_) {}
+      if (connectFailures >= 3 && hasOpened) { reloadAndRejoin('connect kept hanging'); return; }
+      if (!hasOpened && connectFailures >= 3) { attempt.onclose = null; showJoinError('Could not connect. Check the 4-digit code on the rider\'s phone and try again.'); return; }
+      if (!isClosing) connectWs(token);
+    }, 4000);
 
     ws.onopen = () => {
+      clearTimeout(connectTimer);
+      connectFailures = 0;
+      lastPongAt = Date.now();
+      sendText(document.visibilityState === 'hidden' ? 'ctrl:hidden' : 'ctrl:visible');
+      life('socket open');
+      flushLife();
       hasOpened = true;
       pillLink.textContent = 'Connected';
       pillLink.style.color = 'var(--emerald)';
@@ -307,6 +368,7 @@
     ws.onmessage = (ev) => {
       if (typeof ev.data === 'string') {
         if (ev.data.startsWith('pong:')) {
+          lastPongAt = Date.now();
           const sent = parseInt(ev.data.slice(5), 10);
           if (!isNaN(sent)) {
             pillLink.textContent = 'Connected ' + Math.max(0, Date.now() - sent) + ' ms';
@@ -315,11 +377,11 @@
         } else if (ev.data.startsWith('ping:')) {
           sendText('pong:' + ev.data.slice(5));
         } else if (ev.data === 'ctrl:peer_on_call') {
-          rideAlert.textContent = 'Rider is on a phone call. Voice paused.';
-          rideAlert.classList.remove('hidden');
+          peerOnCall = true;
+          renderAlert();
         } else if (ev.data === 'ctrl:peer_call_ended') {
-          rideAlert.classList.add('hidden');
-          rideAlert.textContent = '';
+          peerOnCall = false;
+          renderAlert();
         } else if (ev.data === 'ctrl:goodbye') {
           isClosing = true;
           cleanupSession();
@@ -332,10 +394,12 @@
       playPcmFrame(ev.data);
     };
 
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       clearInterval(hbTimer);
       hbTimer = null;
+      clearTimeout(connectTimer);
       if (isClosing) return;
+      life('socket closed ' + (ev && ev.code));
       if (!hasOpened) {
         isClosing = true;
         cleanupSession();
@@ -347,9 +411,174 @@
       pillLink.textContent = 'Reconnecting';
       pillLink.style.color = 'var(--amber)';
       clearTimeout(reconnectTimer);
-      reconnectTimer = setTimeout(() => { if (!isClosing) connectWs(token); }, 1500);
+      reconnectTimer = setTimeout(() => { if (!isClosing) connectWs(token); }, document.visibilityState === 'visible' ? 300 : 1500);
     };
   }
+
+  function showJoinError(msg) {
+    isClosing = true;
+    cleanupSession();
+    rideView.classList.add('hidden');
+    joinView.classList.remove('hidden');
+    joinErr.textContent = msg;
+  }
+
+  // --- Lifecycle helpers (spec section 9) ----------------------------------------------------
+
+  /** One line for the Host's log (sent as ctrl:log:, queued while the socket is down). */
+  function life(msg) {
+    const line = new Date().toISOString().slice(11, 23) + ' ' + msg;
+    try { console.log('[RiderLink] ' + line); } catch (_) {}
+    lifeLog.push(line);
+    if (lifeLog.length > 60) lifeLog.shift();
+    flushLife();
+  }
+  function flushLife() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    while (lifeLog.length) ws.send('ctrl:log:' + lifeLog.shift());
+  }
+
+  function renderAlert() {
+    const text = peerOnCall ? 'Rider is on a phone call. Voice paused.'
+      : (micPaused ? 'Mic paused by iPhone. It comes back by itself.' : '');
+    rideAlert.textContent = text;
+    rideAlert.classList.toggle('hidden', !text);
+  }
+
+  /** Keeps the screen awake from Join to the end of the ride; asked again after every return. */
+  function requestWakeLock() {
+    if (!navigator.wakeLock || wakeLock) return;
+    navigator.wakeLock.request('screen').then((sentinel) => {
+      wakeLock = sentinel;
+      wakeLockDenied = false;
+      sentinel.addEventListener('release', () => { if (wakeLock === sentinel) wakeLock = null; life('wake lock released'); });
+    }).catch((e) => {
+      if (e && e.name === 'NotAllowedError') wakeLockDenied = true;
+      life('wake lock refused: ' + (e && e.name));
+    });
+  }
+
+  /** Without this, iOS interrupts the audio as soon as Safari goes to the background. */
+  function setAudioSession() {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (_) {}
+  }
+
+  function reconnectNow() {
+    clearTimeout(reconnectTimer);
+    if (ws) {
+      const sock = ws;
+      ws = null;
+      sock.onopen = null; sock.onmessage = null; sock.onclose = null;
+      try { sock.close(); } catch (_) {}
+    }
+    if (!isClosing && currentToken) connectWs(currentToken);
+  }
+
+  /** A socket that keeps hanging (an iOS 26 bug) only clears with a reload; rejoin with the saved code. */
+  function reloadAndRejoin(why) {
+    life('reloading: ' + why);
+    try { sessionStorage.setItem('riderlinkRejoin', currentToken || tokenInput.value); } catch (_) {}
+    location.reload();
+  }
+
+  function micTrack() { return micStream ? micStream.getAudioTracks()[0] : null; }
+
+  async function rebuildAudio(keepMic) {
+    try { if (workletNode) workletNode.disconnect(); } catch (_) {}
+    try { if (scriptNode) scriptNode.disconnect(); } catch (_) {}
+    workletNode = null; scriptNode = null;
+    try { if (audioCtx) audioCtx.close(); } catch (_) {}
+    audioCtx = null;
+    if (!keepMic) {
+      try { if (micStream) micStream.getTracks().forEach(t => t.stop()); } catch (_) {}
+      micStream = null;
+    }
+    await startAudio();
+  }
+
+  /** Everything that coming back needs, safe to run again and again. */
+  async function resumeAll(why) {
+    if (resuming || isClosing || rideView.classList.contains('hidden')) return;
+    resuming = true;
+    life('resume (' + why + ')');
+    try {
+      requestWakeLock();
+      if (!ws || ws.readyState !== WebSocket.OPEN || Date.now() - lastPongAt > 3000) reconnectNow();
+      if (audioCtx && audioCtx.state !== 'running' && audioCtx.state !== 'closed') {
+        await Promise.race([audioCtx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+      }
+      const track = micTrack();
+      const micEnded = !track || track.readyState === 'ended';
+      if (!audioCtx || audioCtx.state !== 'running' || micEnded) {
+        life('rebuilding audio (audio ' + (audioCtx && audioCtx.state) + ', mic ' + (micEnded ? 'ended' : 'live') + ')');
+        try { await rebuildAudio(!micEnded); } catch (e) { life('rebuild failed: ' + (e && e.message)); }
+      }
+      nextPlayTime = 0;
+      speechNeedsReset = true;
+    } finally {
+      resuming = false;
+    }
+    setTimeout(checkNeedsTap, 2000);
+  }
+
+  /** Only if iOS still needs a gesture: the sound, the mic or the screen lock didn't come back. */
+  function checkNeedsTap() {
+    if (isClosing || rideView.classList.contains('hidden') || document.visibilityState !== 'visible') return;
+    const track = micTrack();
+    const bad = !audioCtx || audioCtx.state !== 'running' || !track || track.readyState === 'ended' || wakeLockDenied;
+    if (bad) {
+      life('needs a tap');
+      resumeTitle.textContent = 'Tap to resume';
+      resumeSub.textContent = 'iPhone paused RiderLink while Safari was hidden.';
+    }
+    resumeOverlay.classList.toggle('hidden', !bad);
+  }
+
+  function showReturnBanner() {
+    returnBanner.classList.remove('hidden');
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => returnBanner.classList.add('hidden'), 8000);
+  }
+
+  function startWatchdog() {
+    clearInterval(watchdog);
+    lastWatchTick = Date.now();
+    watchdog = setInterval(() => {
+      const now = Date.now();
+      // Timers freeze while the page is hidden: a long gap means it was, so resume.
+      if (now - lastWatchTick > 3000 && document.visibilityState === 'visible') resumeAll('timer gap ' + (now - lastWatchTick) + ' ms');
+      lastWatchTick = now;
+    }, 1000);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (rideView.classList.contains('hidden')) return;
+    if (document.visibilityState === 'hidden') {
+      wasHidden = true;
+      life('page hidden');
+      sendText('ctrl:hidden'); // the Host shows this rider as Away at once
+    } else {
+      life('page visible');
+      sendText('ctrl:visible');
+      if (wasHidden) showReturnBanner();
+      wasHidden = false;
+      resumeAll('visible');
+    }
+  });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted && !rideView.classList.contains('hidden')) reloadAndRejoin('back from the page cache');
+  });
+
+  resumeOverlay.addEventListener('click', () => {
+    // Everything that needs the tap happens before the first await, while the tap still counts.
+    setAudioSession();
+    requestWakeLock();
+    resumeOverlay.classList.add('hidden');
+    const rejoin = rideView.classList.contains('hidden');
+    if (rejoin) { join(tokenInput.value.trim()); return; }
+    if (audioCtx && audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
+    resumeAll('tap');
+  });
 
   function playPcmFrame(arrayBuf) {
     if (!audioCtx || arrayBuf.byteLength < 640) return;
@@ -554,12 +783,24 @@
 
   async function startAudio() {
     const AC = window.AudioContext || window.webkitAudioContext;
+    setAudioSession();
     audioCtx = new AC({ latencyHint: 'interactive' });
+    const ctx = audioCtx;
+    ctx.onstatechange = () => life('audio ' + ctx.state);
     if (audioCtx.state === 'suspended') await audioCtx.resume();
 
-    micStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
-    });
+    if (!micStream || !micTrack() || micTrack().readyState === 'ended') {
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+      });
+      const track = micTrack();
+      if (track) {
+        // iOS mutes the mic while the page is hidden and unmutes it by itself on return.
+        track.onmute = () => { micPaused = true; speechNeedsReset = true; life('mic muted'); renderAlert(); };
+        track.onunmute = () => { micPaused = false; speechNeedsReset = true; life('mic unmuted'); renderAlert(); };
+        track.onended = () => life('mic ended');
+      }
+    }
     const source = audioCtx.createMediaStreamSource(micStream);
     const inRate = audioCtx.sampleRate;
 
@@ -589,26 +830,45 @@
     }
   }
 
-  document.getElementById('btnJoin').onclick = async () => {
-    const token = tokenInput.value.trim();
+  async function join(token) {
     if (!/^\d{4}$/.test(token)) {
       joinErr.textContent = 'Enter the 4-digit code shown on the rider\'s phone.';
       return;
     }
     joinErr.textContent = '';
+    // Before the first await, while the tap still counts: the audio session and the screen lock.
+    setAudioSession();
+    requestWakeLock();
     try {
       await startAudio();
       isClosing = false;
       hasOpened = false;
+      connectFailures = 0;
       joinView.classList.add('hidden');
       rideView.classList.remove('hidden');
       renderRing();
+      startWatchdog();
+      life('joined');
       connectWs(token);
     } catch (err) {
       cleanupSession();
       joinErr.textContent = 'Microphone permission is required: ' + (err.message || err);
     }
-  };
+  }
+
+  document.getElementById('btnJoin').onclick = () => join(tokenInput.value.trim());
+
+  // Back from a reload that rejoins (a hung connection): one tap, because iOS needs it for the mic.
+  try {
+    const saved = sessionStorage.getItem('riderlinkRejoin');
+    if (saved) {
+      sessionStorage.removeItem('riderlinkRejoin');
+      tokenInput.value = saved;
+      resumeTitle.textContent = 'Tap to rejoin the ride';
+      resumeSub.textContent = 'The connection got stuck, so the page reloaded.';
+      resumeOverlay.classList.remove('hidden');
+    }
+  } catch (_) {}
 
   ringBtn.addEventListener('click', () => {
     if (mode !== 'hf') return;
@@ -637,16 +897,14 @@
     renderRing();
   };
 
-  document.getElementById('btnPocket').onclick = async () => {
+  document.getElementById('btnPocket').onclick = () => {
     pocketOverlay.classList.remove('hidden');
-    try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
+    requestWakeLock(); // held since Join; asked again in case iOS let it go
   };
   pocketOverlay.addEventListener('touchend', () => {
     const now = Date.now();
-    if (now - lastPocketTap < 350) {
-      pocketOverlay.classList.add('hidden');
-      try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch (_) {}
-    }
+    // Leaving Pocket mode keeps the screen awake: the lock is released only when the ride ends.
+    if (now - lastPocketTap < 350) pocketOverlay.classList.add('hidden');
     lastPocketTap = now;
   });
 

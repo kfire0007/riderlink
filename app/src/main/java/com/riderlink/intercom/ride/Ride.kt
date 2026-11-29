@@ -468,6 +468,8 @@ class Ride(
             PeerControl.CALL_ENDED -> existing.copy(onCall = false)
             PeerControl.MUTED -> existing.copy(muted = true)
             PeerControl.UNMUTED -> existing.copy(muted = false)
+            PeerControl.AWAY -> existing.copy(away = true)
+            PeerControl.BACK -> existing.copy(away = false)
         }
         publishLinks()
     }
@@ -529,6 +531,7 @@ class Ride(
                         reconnecting = ride.status == LinkStatus.RECONNECTING,
                         speaking = link in speakingLinks,
                         onCall = ride.onCall,
+                        away = ride.away,
                         hostMuted = link in mutedLinks,
                         recording = link in recordingLinks
                     )
@@ -555,7 +558,12 @@ class Ride(
     }
 
     private fun RosterRider.toEntry(): RosterEntry {
-        var flags = if (reconnecting) RosterEntry.RECONNECTING else RosterEntry.CONNECTED
+        // Away (a hidden Safari page) is neither connected nor reconnecting: older Peers just see it connected.
+        var flags = when {
+            away -> 0
+            reconnecting -> RosterEntry.RECONNECTING
+            else -> RosterEntry.CONNECTED
+        }
         if (speaking) flags = flags or RosterEntry.SPEAKING
         if (onCall) flags = flags or RosterEntry.ON_CALL
         if (hostMuted) flags = flags or RosterEntry.HOST_MUTED
@@ -576,6 +584,7 @@ class Ride(
                 isYou = !it.has(RosterEntry.HOST) && it.senderId == yourId,
                 isSafari = it.has(RosterEntry.SAFARI),
                 reconnecting = it.has(RosterEntry.RECONNECTING),
+                away = it.has(RosterEntry.SAFARI) && !it.has(RosterEntry.CONNECTED) && !it.has(RosterEntry.RECONNECTING),
                 speaking = it.has(RosterEntry.SPEAKING),
                 onCall = it.has(RosterEntry.ON_CALL),
                 hostMuted = it.has(RosterEntry.HOST_MUTED),
