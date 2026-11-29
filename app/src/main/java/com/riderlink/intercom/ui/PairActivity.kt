@@ -101,6 +101,14 @@ class PairActivity : AppCompatActivity() {
         )
         binding.btnTabIphone.visibility = if (role == RideRole.HOST) View.VISIBLE else View.GONE
 
+        binding.txtHeadsetTip.setOnClickListener {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.headset_advice_title)
+                .setMessage(R.string.headset_advice)
+                .setPositiveButton(R.string.close_label, null)
+                .show()
+        }
+
         binding.btnBack.setOnClickListener {
             rideEndedByUser = true
             ride.end()

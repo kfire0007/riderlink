@@ -13,6 +13,9 @@
     <string name="battery_allow_unrestricted">Allow unrestricted</string>
     <string name="battery_open_app_info">Open app info</string>
     <string name="close_label">Close</string>
+    <string name="headset_tip">Best with a boom-mic helmet headset. What works best ›</string>
+    <string name="headset_advice_title">Choosing a headset</string>
+    <string name="headset_advice">RiderLink works with the earphones you already own. For the clearest voice, use a Bluetooth helmet headset with a boom mic. Cheap ones are fine.\n\n1. Best: a Bluetooth helmet headset with a boom mic (tested: EJEAS Q7, clear and full).\n2. Fine: Bluetooth earbuds. Some cut the gaps between your words (Redmi Buds 6 Lite did). Any Bluetooth headset can sometimes connect at telephone quality; the ride screen says so.\n3. Untested: wired earphones with a mic inside the helmet, near your mouth.\n4. Avoid while riding: no headset. The phone\'s own mic in a pocket sounds muffled and picks up wind.\n\nSetup:\n• Pair with calls / phone audio on in Bluetooth settings.\n• On a helmet intercom, use its phone connection, not helmet-to-helmet.\n• Put the boom mic close to your mouth, behind the visor.\n• Turn up the call volume with the volume keys while RiderLink is open.\n\nFor a group ride, let the fastest phone host.</string>
     <string name="invite_button">Invite a rider</string>
     <string name="invite_title">Invite a rider</string>
     <string name="invite_tab_android">Android</string>

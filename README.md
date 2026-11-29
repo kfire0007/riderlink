@@ -2,6 +2,8 @@
 
 **100% offline Android motorcycle intercom** built for everyday **Rider + OBR (pillion)** rides and upcoming **3–5 scooter group rides** — using the phones and ordinary wired or Bluetooth earphones you already own, without spending ₱5k–₱10k per rider on dedicated helmet units.
 
+**For the clearest voice, use a Bluetooth helmet headset with a boom mic. Cheap ones are fine.** See [Choosing a Headset](#choosing-a-headset).
+
 - **Zero internet / mobile data:** Works in mountain dead zones and provincial roads over local Wi-Fi (`LocalOnlyHotspot` + `WifiNetworkSpecifier` or Manual Wi-Fi).
 - **Zero servers / accounts:** Peer-to-peer UDP voice with a 16-byte binary header.
 - **Navigation-friendly:** Never steals exclusive audio focus, so **Google Maps / Waze** voice prompts remain audible.
@@ -52,6 +54,33 @@
   Android 10–12 requires the Location toggle to be ON for apps to start or join a `LocalOnlyHotspot`. RiderLink never tracks or transmits GPS location.
 
 ---
+
+## Choosing a Headset
+
+RiderLink works with the earphones you already own. For the clearest voice on the road, use a **Bluetooth helmet headset with a boom mic** (cheap ones are fine): the mic sits right at your mouth, behind the visor, out of the wind.
+
+**What works best, from our own tests:**
+
+1. **Best: a Bluetooth helmet headset with a boom mic.** Clear, full voice and no clipping.
+2. **Fine: Bluetooth earbuds.** Some cut out the gaps between your words. Any Bluetooth headset can sometimes connect at "telephone quality" (narrow, like an old phone line); the ride screen says so when it happens.
+3. **Untested: wired earphones with a mic**, with the mic inside the helmet near your mouth. They should work; we haven't tried them on a ride yet.
+4. **Avoid while riding: no headset.** The phone's own mic in a pocket or mount sounds muffled and picks up wind. The speaker is for when you've stopped.
+
+**Tested headsets** (only what we measured; updated after each road test, not a shopping list):
+
+| Headset | Type | Result |
+|---|---|---|
+| EJEAS Q7 | Helmet headset, boom mic | Good: clear and full, no clipping |
+| Redmi Buds 6 Lite | Earbuds | Works, but cuts the gaps between words to silence |
+
+**Setup:**
+
+1. Pair the headset with your phone with **calls / phone audio** turned on in Bluetooth settings.
+2. On a helmet intercom, use its **phone** connection, not its helmet-to-helmet intercom.
+3. Put the boom mic close to your mouth, behind the visor.
+4. Turn up the **call volume** with the volume keys while RiderLink is open (the ride screen warns you when it's low).
+
+For a group ride, let the **fastest phone host**: it mixes everyone's voice.
 
 ## Realistic Range
 

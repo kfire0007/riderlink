@@ -40,6 +40,18 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- Headset advice (spec section 11): one line; tapping it shows the full advice, offline -->
+        <TextView
+            android:id="@+id/txtHeadsetTip"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="?attr/selectableItemBackground"
+            android:paddingVertical="6dp"
+            android:text="@string/headset_tip"
+            android:textColor="@color/signal_amber"
+            android:textSize="14sp" />
+
         <com.google.android.material.button.MaterialButtonToggleGroup
             android:id="@+id/toggleTransportMode"
             android:layout_width="match_parent"
