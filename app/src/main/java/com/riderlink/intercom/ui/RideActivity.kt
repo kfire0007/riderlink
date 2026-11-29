@@ -47,6 +47,9 @@ class RideActivity : AppCompatActivity() {
     private var leaving = false
     private var shownRoster: List<RosterRider>? = null
 
+    /** Group host: the Invite sheet (spec 8.4), made on first use. */
+    private var inviteSheet: InviteSheet? = null
+
     /** Two-way host: when to stop showing "another phone tried to join" (ADR 0006). */
     private var refusedSeen = 0
     private var refusedAlertUntil = 0L
@@ -136,6 +139,10 @@ class RideActivity : AppCompatActivity() {
 
         setUpMusicCard()
         setUpRideLogger()
+        binding.btnInvite.setOnClickListener {
+            val sheet = inviteSheet ?: InviteSheet(this).also { inviteSheet = it }
+            sheet.show(app.ride.state.value)
+        }
 
         binding.btnEndRide.setOnClickListener {
             app.ride.end()
@@ -232,6 +239,7 @@ class RideActivity : AppCompatActivity() {
                         }
                         renderCockpit(s.ride, s.stats, s.route, s.talk)
                         renderRoster(s.ride)
+                        renderInvite(s.ride)
                         diagnosticsDrawer.render(
                             s.ride,
                             s.stats,
@@ -380,6 +388,19 @@ class RideActivity : AppCompatActivity() {
                 binding.txtCenterSub.setText(R.string.ptt_idle_sub)
                 binding.txtCenterSub.setTextColor(ContextCompat.getColor(this, R.color.ink_slate))
             }
+        }
+    }
+
+    /** Group host only: the Invite button, and closing the sheet once a new rider has linked. */
+    private fun renderInvite(ride: RideState) {
+        val canInvite = ride.role == RideRole.HOST && ride.kind == RideKind.GROUP
+        binding.btnInvite.visibility = if (canInvite) View.VISIBLE else View.GONE
+        val sheet = inviteSheet ?: return
+        if (!canInvite) { sheet.dismiss(); return }
+        if (sheet.update(ride)) {
+            sheet.dismiss()
+            val name = ride.roster.lastOrNull { !it.isHost }?.name ?: getString(R.string.roster_rider_default)
+            Toast.makeText(this, getString(R.string.invite_joined, name), Toast.LENGTH_SHORT).show()
         }
     }
 

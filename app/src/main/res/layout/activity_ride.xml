@@ -452,6 +452,18 @@
             </com.google.android.material.button.MaterialButtonToggleGroup>
         </LinearLayout>
 
+        <!-- INVITE (spec 8.4): the Host of a Group ride invites another rider mid-ride -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnInvite"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="18dp"
+            android:backgroundTint="@color/signal_amber"
+            android:text="@string/invite_button"
+            android:textColor="@color/cockpit_black"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <!-- DIAGNOSTICS & END RIDE ACTIONS -->
         <LinearLayout
             android:layout_width="match_parent"
