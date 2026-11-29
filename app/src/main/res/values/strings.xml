@@ -65,6 +65,7 @@
     <string name="end_ride_button">End ride</string>
 
     <string name="warn_call_volume_low">Intercom volume is low (%1$d of %2$d). Press Volume Up, or tap here. RiderLink uses the call volume, not the media volume.</string>
+    <string name="warn_host_struggling">This phone is struggling with the group size. A faster phone should host.</string>
     <string name="warn_speaker_fallback">No headset detected. Audio is using the phone speaker.</string>
     <string name="warn_headset_has_no_mic">These headphones have no mic, so your voice comes from the phone mic.</string>
     <string name="warn_headset_mic_not_used">Your voice is coming from the phone mic, not the headset. Reconnect the headset if it stays this way.</string>

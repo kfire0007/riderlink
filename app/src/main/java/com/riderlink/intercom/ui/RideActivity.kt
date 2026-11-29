@@ -327,6 +327,7 @@ class RideActivity : AppCompatActivity() {
                 audioManager.getStreamVolume(AudioManager.STREAM_VOICE_CALL),
                 audioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
             )
+            ride.role == RideRole.HOST && app.voice.hostStruggling -> getString(R.string.warn_host_struggling)
             ride.role == RideRole.HOST && ride.links.count { it.kind == LinkKind.ANDROID } > CROWDED_AFTER_PEERS ->
                 getString(R.string.warn_group_crowded, ride.links.count { it.kind == LinkKind.ANDROID } + 1)
             else -> null

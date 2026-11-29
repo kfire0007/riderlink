@@ -12,8 +12,8 @@ import kotlin.math.exp
  *  - what the Host hears: every rider, not itself;
  *  - for each rider, that rider's mix-minus: the Host's mic plus every other rider.
  * A rider whose mix-minus is silence gets no frame, so idle groups send nothing.
- * Riders who aren't talking all get the same mix; [tick] flags it as shared so a caller can
- * encode it once for all of them. A rider the Host muted is heard by nobody, but still hears the
+ * Riders who aren't talking all get the same mix, and [tick] still flags it as shared, but the
+ * engine now encodes every rider's mix with that rider's own encoder (ADR 0005). A rider the Host muted is heard by nobody, but still hears the
  * group. [recentTalkers] says who spoke lately, for the roster's speaking badges.
  *
  * Group music (docs/adr/0003): when a [MusicInput] is given, its frame is ducked while anyone

@@ -85,16 +85,21 @@ class IntercomAudioEngine(
     private val groupMixer = GroupAudioMixer<Any>()
     private val mixTxBytes = ByteArray(AudioConfig.BYTES_PER_FRAME)
 
-    // Opus keeps state per stream (docs/adr/0002):
+    // Opus keeps state per stream (docs/adr/0002, 0005):
     private val micOpus = OpusCodec() // capture thread: a Peer's mic
-    private val riderEncoders = HashMap<Any, OpusCodec>() // playback thread: a talker's own mix
-    // Playback thread: one shared listener mix per share key (a music level, or 0 without music),
-    // each its own Opus stream, encoded at most once per tick.
-    private val listenerOpus = Array(SHARE_KEYS) { OpusCodec() }
-    private val sharedOpusBytes = Array(SHARE_KEYS) { ByteArray(OpusCodec.MAX_PACKET_BYTES) }
-    private val sharedPcmBytes = Array(SHARE_KEYS) { ByteArray(AudioConfig.BYTES_PER_FRAME) }
-    private val sharedOpusLen = IntArray(SHARE_KEYS)
-    private val sharedPcmLen = IntArray(SHARE_KEYS)
+
+    /**
+     * While hosting: one Opus stream encoder per rider for the whole Ride, encoded by worker threads
+     * off the playback thread (spec 8.2, ADR 0005). Made on the first mix tick, freed on stop.
+     */
+    @Volatile
+    private var mixEncoders: MixEncoders? = null
+
+    /** While hosting: frames were skipped for riders in most of the last few seconds (a faster phone should host). */
+    val hostStruggling: Boolean get() = mixEncoders?.struggling == true
+
+    /** While hosting, for the ride log: encoders, workers, frames encoded and skipped. */
+    fun encodeSummary(): String = mixEncoders?.summary() ?: "-"
 
     /** Group music while hosting: pulled one 20 ms frame per tick; null when nothing plays. */
     @Volatile
@@ -205,9 +210,9 @@ class IntercomAudioEngine(
         chimePlayer.clear()
         jitterBuffer.reset()
         groupMixer.reset()
-        // Free the native Opus state of every per-rider codec (spec B2); the buffers free their decoders.
-        riderEncoders.values.forEach { it.close() }
-        riderEncoders.clear()
+        // Free every rider's encoder and its worker threads (spec B2, 8.2); the buffers free their decoders.
+        mixEncoders?.close()
+        mixEncoders = null
     }
 
     fun setPausedForCall(paused: Boolean) {
@@ -458,8 +463,14 @@ class IntercomAudioEngine(
                 val mixing = groupMixing
                 if (mixing != null) {
                     val tickStart = System.nanoTime()
-                    sharedOpusLen.fill(NOT_ENCODED)
-                    sharedPcmLen.fill(NOT_ENCODED)
+                    val encoders = mixEncoders ?: MixEncoders { rider, bytes, len ->
+                        groupMixing?.send(rider, bytes, 0, len, CodecId.OPUS)
+                    }.also {
+                        mixEncoders = it
+                        if (musicBitrateOn) it.setBitrate(OpusCodec.MUSIC_BITRATE_BPS)
+                    }
+                    val riders = mixing.riders()
+                    encoders.ensure(riders)
                     val music = if (musicSource?.readFrame(musicFrame) == true) {
                         musicInput.hostLevel = hostMusicLevel
                         musicInput
@@ -468,9 +479,10 @@ class IntercomAudioEngine(
                     }
                     ticksWithoutMusic = if (music != null) 0 else (ticksWithoutMusic + 1).coerceAtMost(MUSIC_BITRATE_HOLD_TICKS)
                     useMusicBitrate(ticksWithoutMusic < MUSIC_BITRATE_HOLD_TICKS)
-                    groupMixer.tick(mixing.riders(), rxPlayPcm, isRiderMuted, music, riderDucksMusic) { rider, pcm, shareKey ->
-                        sendMix(mixing, rider, pcm, shareKey)
+                    groupMixer.tick(riders, rxPlayPcm, isRiderMuted, music, riderDucksMusic) { rider, pcm, _ ->
+                        sendMix(mixing, encoders, rider, pcm)
                     }
+                    encoders.tick()
                     lastMixTickMicros = (System.nanoTime() - tickStart) / 1_000L
                     if (remoteAudioMuted) rxPlayPcm.fill(0)
                 } else if (remoteAudioMuted) {
@@ -497,41 +509,24 @@ class IntercomAudioEngine(
         }
     }
 
-    /** Encodes one rider's mix in its codec (each shared mix once per tick) and sends it. */
-    private fun sendMix(mixing: GroupMixing, rider: Any, pcm: ShortArray, shareKey: Int) {
-        val n = AudioConfig.SAMPLES_PER_FRAME
-        val shared = shareKey != GroupAudioMixer.OWN_MIX
+    /**
+     * Hands one rider's mix-minus on: Opus riders to their own encoder on a worker (ADR 0005), PCM
+     * riders (Safari, older Peers) straight out. [pcm] is reused after this returns.
+     */
+    private fun sendMix(mixing: GroupMixing, encoders: MixEncoders, rider: Any, pcm: ShortArray) {
         if (mixing.codecFor(rider) == CodecId.OPUS) {
-            if (shared) {
-                if (sharedOpusLen[shareKey] == NOT_ENCODED) {
-                    sharedOpusLen[shareKey] = listenerOpus[shareKey].encode(pcm, n, sharedOpusBytes[shareKey], 0)
-                }
-                val len = sharedOpusLen[shareKey]
-                if (len > 0) mixing.send(rider, sharedOpusBytes[shareKey], 0, len, CodecId.OPUS)
-            } else {
-                val len = riderEncoders.getOrPut(rider) { newMixEncoder() }.encode(pcm, n, mixTxBytes, 0)
-                if (len > 0) mixing.send(rider, mixTxBytes, 0, len, CodecId.OPUS)
-            }
-        } else if (shared) {
-            if (sharedPcmLen[shareKey] == NOT_ENCODED) sharedPcmLen[shareKey] = codec.encode(pcm, n, sharedPcmBytes[shareKey], 0)
-            mixing.send(rider, sharedPcmBytes[shareKey], 0, sharedPcmLen[shareKey], CodecId.PCM16_16K)
+            encoders.submit(rider, pcm)
         } else {
-            val len = codec.encode(pcm, n, mixTxBytes, 0)
+            val len = codec.encode(pcm, AudioConfig.SAMPLES_PER_FRAME, mixTxBytes, 0)
             mixing.send(rider, mixTxBytes, 0, len, CodecId.PCM16_16K)
         }
     }
 
-    private fun newMixEncoder() = OpusCodec().also {
-        if (musicBitrateOn) it.setBitrate(OpusCodec.MUSIC_BITRATE_BPS)
-    }
-
-    /** Music needs more bits than voice; switch every Host mix encoder when music starts or stops. */
+    /** Music needs more bits than voice; every rider's encoder switches when music starts or stops. */
     private fun useMusicBitrate(on: Boolean) {
         if (on == musicBitrateOn) return
         musicBitrateOn = on
-        val bps = if (on) OpusCodec.MUSIC_BITRATE_BPS else OpusCodec.DEFAULT_BITRATE_BPS
-        listenerOpus.forEach { it.setBitrate(bps) }
-        riderEncoders.values.forEach { it.setBitrate(bps) }
+        mixEncoders?.setBitrate(if (on) OpusCodec.MUSIC_BITRATE_BPS else OpusCodec.DEFAULT_BITRATE_BPS)
     }
 
     /** Null if Android won't open a recorder for [source]. */
@@ -700,15 +695,10 @@ class IntercomAudioEngine(
     }
 
     private companion object {
-        const val NOT_ENCODED = -1
-
         /** The speaker's own buffer: 40 ms (was 80; spec section 4), on top of the jitter buffer. */
         const val PLAYBACK_BUFFER_FRAMES = 2
 
         /** Keep the music bitrate through gaps shorter than 1 s (50 ticks), e.g. between songs. */
         const val MUSIC_BITRATE_HOLD_TICKS = 50
-
-        /** One shared mix per music level (0..3); without music everyone shares key 0. */
-        val SHARE_KEYS = MusicLevel.entries.size
     }
 }

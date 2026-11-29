@@ -123,6 +123,10 @@ class RideVoice(
     val jitterDepthFrames: Int
         get() = engine.jitterBuffer.currentDepthFrames
 
+    /** While hosting: this phone keeps skipping riders' frames, so a faster phone should host (spec 8.2). */
+    val hostStruggling: Boolean
+        get() = engine.hostStruggling
+
     /** While hosting: how long the last 20 ms mix tick took (mixing + encoding), in microseconds. */
     val mixTickMicros: Long
         get() = engine.lastMixTickMicros
