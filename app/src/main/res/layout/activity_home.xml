@@ -87,7 +87,7 @@
             android:importantForAccessibility="no"
             android:padding="12dp"
             android:src="@drawable/ic_broadcast"
-            app:tint="@color/cockpit_black" />
+            app:tint="@color/on_signal" />
 
         <LinearLayout
             android:layout_width="0dp"

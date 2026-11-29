@@ -74,6 +74,12 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <activity
+            android:name=".ui.OnboardingActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.RiderLink" />
+
         <!-- The ride logger's "Share last ride log" (ticket 21): only the zips in cache/ride-logs. -->
         <provider
             android:name="androidx.core.content.FileProvider"

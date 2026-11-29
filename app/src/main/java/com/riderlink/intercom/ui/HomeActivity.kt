@@ -21,6 +21,12 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // First run: show the guide instead; it opens Home again when finished or skipped.
+        if (OnboardingActivity.shouldShow(this)) {
+            OnboardingActivity.start(this)
+            finish()
+            return
+        }
         binding = ActivityHomeBinding.inflate(layoutInflater)
         setContentView(binding.root)
         binding.root.applySystemBarInsets()

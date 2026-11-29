@@ -1,6 +1,7 @@
 package com.riderlink.intercom.music
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Pull-only music for the Host's mixer: one 16 kHz mono 20 ms frame per call, never blocking. */
 fun interface MusicFrameSource {
@@ -22,16 +24,23 @@ fun interface MusicFrameSource {
 
 data class MusicTrack(val uri: Uri, val title: String)
 
+enum class RepeatMode { OFF, ALL, ONE }
+
 data class MusicState(
     val queue: List<MusicTrack> = emptyList(),
     val index: Int = -1,
-    val playing: Boolean = false
+    val playing: Boolean = false,
+    val shuffle: Boolean = false,
+    val repeat: RepeatMode = RepeatMode.OFF
 ) {
     val current: MusicTrack? get() = queue.getOrNull(index)
 
     /** What the group should see as playing (null when paused or empty). */
     val nowPlaying: String? get() = if (playing) current?.title else null
 }
+
+/** Where the current song is: updated about twice a second while playing; durationMs 0 when unknown. */
+data class MusicProgress(val positionMs: Long = 0, val durationMs: Long = 0)
 
 /**
  * RiderLink's own mini music player for group rides (docs/adr/0003). The Host picks songs from its
@@ -40,6 +49,9 @@ data class MusicState(
  *
  * Memory stays small: a song is streamed, never loaded whole, through a ½-second [PcmRingBuffer].
  * The decoder thread blocks when the buffer is full, so it only works as fast as the group listens.
+ *
+ * The queue, the current song, shuffle and repeat are remembered across app restarts
+ * ([MusicQueueStore]); a restored queue comes back paused.
  */
 class HostMusicPlayer(
     private val context: Context,
@@ -48,6 +60,20 @@ class HostMusicPlayer(
 
     private val _state = MutableStateFlow(MusicState())
     val state: StateFlow<MusicState> = _state.asStateFlow()
+
+    private val _progress = MutableStateFlow(MusicProgress())
+
+    /** Position in the current song, as heard by the group (frames handed to the mixer). */
+    val progress: StateFlow<MusicProgress> = _progress.asStateFlow()
+
+    /** Frames of the current song handed to the mixer; counted on the mix thread, reset on track change. */
+    private val framesPlayed = AtomicInteger()
+
+    @Volatile
+    private var durationMs = 0L
+
+    private val order = PlayOrder()
+    private val store = MusicQueueStore(context.getSharedPreferences(MusicQueueStore.PREFS_NAME, Context.MODE_PRIVATE))
 
     /** One buffer per track, so a stopping decoder can never write into the next song. */
     @Volatile
@@ -59,16 +85,22 @@ class HostMusicPlayer(
     @Volatile
     private var generation = 0
 
+    init {
+        restore()
+    }
+
     // --- Queue and transport ---------------------------------------------------------------
 
     /** Adds [uris] to the end of the queue; starts playing if nothing was. */
     fun add(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        uris.forEach(::keepReadable)
+        val tracks = uris.map { MusicTrack(it, titleOf(it)) }
         synchronized(lock) {
             val s = _state.value
-            val tracks = uris.map { MusicTrack(it, titleOf(it)) }
-            val startNow = s.current == null || (!s.playing && s.index >= s.queue.size - 1 && ring.available == 0)
-            _state.value = s.copy(queue = s.queue + tracks)
+            val startNow = s.current == null || (!s.playing && order.atEnd && ring.available == 0)
+            order.append(tracks.size)
+            publishLocked(s.copy(queue = s.queue + tracks))
             if (startNow) playIndexLocked(s.queue.size)
         }
     }
@@ -76,21 +108,60 @@ class HostMusicPlayer(
     fun togglePlay() = synchronized(lock) {
         val s = _state.value
         when {
-            s.current == null -> if (s.queue.isNotEmpty()) playIndexLocked(0)
-            s.playing -> _state.value = s.copy(playing = false)
+            s.current == null -> order.first()?.let(::playIndexLocked) ?: Unit
+            s.playing -> publishLocked(s.copy(playing = false))
             decoder == null -> playIndexLocked(s.index) // finished or never started: replay
-            else -> _state.value = s.copy(playing = true)
+            else -> publishLocked(s.copy(playing = true))
         }
     }
 
+    /** The next song in play order. Past the last one it wraps when repeat is ALL or ONE, else stops. */
     fun next() = synchronized(lock) {
         val s = _state.value
-        if (s.index + 1 < s.queue.size) playIndexLocked(s.index + 1) else stopLocked()
+        val nextIndex = order.next(wrap = s.repeat != RepeatMode.OFF)
+        if (nextIndex != null) playIndexLocked(nextIndex) else stopLocked()
     }
 
+    /** The song played before this one (back through the shuffle); at the first song, restarts it. */
     fun previous() = synchronized(lock) {
+        order.previous()?.let(::playIndexLocked)
+        Unit
+    }
+
+    /** Shuffle on or off; the current song keeps playing either way. */
+    fun toggleShuffle() = synchronized(lock) {
         val s = _state.value
-        if (s.queue.isNotEmpty()) playIndexLocked((s.index - 1).coerceAtLeast(0))
+        order.setShuffle(!s.shuffle, s.index)
+        publishLocked(s.copy(shuffle = !s.shuffle))
+    }
+
+    /** OFF -> ALL -> ONE -> OFF. */
+    fun cycleRepeat() = synchronized(lock) {
+        val s = _state.value
+        val repeat = when (s.repeat) {
+            RepeatMode.OFF -> RepeatMode.ALL
+            RepeatMode.ALL -> RepeatMode.ONE
+            RepeatMode.ONE -> RepeatMode.OFF
+        }
+        publishLocked(s.copy(repeat = repeat))
+    }
+
+    /** Stops and empties the queue (shuffle and repeat stay as they were), and lets go of the songs' files. */
+    fun clearQueue() {
+        synchronized(lock) {
+            stopDecoderLocked()
+            val s = _state.value
+            order.reset(0, -1, s.shuffle)
+            publishLocked(MusicState(shuffle = s.shuffle, repeat = s.repeat))
+            resetProgress()
+        }
+        // The music queue is the only thing in the app that keeps document permissions: release them all.
+        runCatching {
+            val resolver = context.contentResolver
+            for (p in resolver.persistedUriPermissions) {
+                runCatching { resolver.releasePersistableUriPermission(p.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            }
+        }
     }
 
     /**
@@ -98,6 +169,7 @@ class HostMusicPlayer(
      * folder on a background thread, since a big music folder takes a while to list.
      */
     fun addFolder(treeUri: Uri) {
+        keepReadable(treeUri)
         Thread({
             val songs = runCatching { audioFilesIn(treeUri) }
                 .onFailure { log("Music: couldn't read the folder: ${it.message}") }
@@ -117,8 +189,52 @@ class HostMusicPlayer(
         stopLocked()
     }
 
-    override fun readFrame(out: ShortArray): Boolean =
-        _state.value.playing && ring.readFrame(out)
+    override fun readFrame(out: ShortArray): Boolean {
+        if (!_state.value.playing || !ring.readFrame(out)) return false
+        val frames = framesPlayed.incrementAndGet()
+        if (frames % PROGRESS_EVERY_FRAMES == 0) publishProgress(frames)
+        return true
+    }
+
+    private fun publishProgress(frames: Int) {
+        val duration = durationMs
+        var position = frames.toLong() * AudioConfig.FRAME_DURATION_MS
+        if (duration > 0) position = position.coerceAtMost(duration)
+        _progress.value = MusicProgress(position, duration)
+    }
+
+    private fun resetProgress() {
+        framesPlayed.set(0)
+        durationMs = 0
+        _progress.value = MusicProgress()
+    }
+
+    // --- Remembering the queue -------------------------------------------------------------
+
+    /** Sets the state, and saves it when anything worth remembering changed. */
+    private fun publishLocked(new: MusicState) {
+        val old = _state.value
+        _state.value = new
+        if (old.queue !== new.queue || old.index != new.index || old.shuffle != new.shuffle || old.repeat != new.repeat) {
+            runCatching {
+                store.save(SavedQueue(new.queue.map { SavedTrack(it.uri.toString(), it.title) }, new.index, new.shuffle, new.repeat))
+            }.onFailure { log("Music: couldn't save the queue: ${it.message}") }
+        }
+    }
+
+    private fun restore() {
+        val saved = runCatching { store.load() }.getOrNull() ?: return
+        val queue = saved.tracks.map { MusicTrack(Uri.parse(it.uri), it.title) }
+        synchronized(lock) {
+            order.reset(queue.size, saved.index, saved.shuffle)
+            _state.value = MusicState(queue, saved.index, playing = false, shuffle = saved.shuffle, repeat = saved.repeat)
+        }
+    }
+
+    /** Asks to keep reading a picked document (or folder) after the app restarts; some pickers can't grant it. */
+    private fun keepReadable(uri: Uri) {
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
 
     // --- Decoding --------------------------------------------------------------------------
 
@@ -126,9 +242,11 @@ class HostMusicPlayer(
         val s = _state.value
         val track = s.queue.getOrNull(index) ?: return stopLocked()
         stopDecoderLocked()
+        order.moveTo(index)
+        resetProgress()
         val trackRing = newRing().also { ring = it }
         val myGeneration = ++generation
-        _state.value = s.copy(index = index, playing = true)
+        publishLocked(s.copy(index = index, playing = true))
         decoder = Thread({ decodeAndAdvance(track, trackRing, myGeneration) }, "RiderLink-Music").apply {
             isDaemon = true
             start()
@@ -137,7 +255,7 @@ class HostMusicPlayer(
 
     private fun stopLocked() {
         stopDecoderLocked()
-        _state.value = _state.value.copy(playing = false)
+        publishLocked(_state.value.copy(playing = false))
     }
 
     private fun stopDecoderLocked() {
@@ -169,7 +287,9 @@ class HostMusicPlayer(
             if (generation != myGeneration) return
             decoder = null
             val s = _state.value
-            if (s.index + 1 < s.queue.size) playIndexLocked(s.index + 1) else _state.value = s.copy(playing = false)
+            // Repeat ONE replays this song; otherwise on through the play order (ALL wraps, OFF stops).
+            val nextIndex = if (s.repeat == RepeatMode.ONE) s.index else order.next(wrap = s.repeat == RepeatMode.ALL)
+            if (nextIndex != null) playIndexLocked(nextIndex) else publishLocked(s.copy(playing = false))
         }
     }
 
@@ -185,6 +305,10 @@ class HostMusicPlayer(
             extractor.selectTrack(trackIndex)
             val format = extractor.getTrackFormat(trackIndex)
             val mime = format.getString(MediaFormat.KEY_MIME)!!
+            if (format.containsKey(MediaFormat.KEY_DURATION) && generation == myGeneration) {
+                durationMs = (format.getLong(MediaFormat.KEY_DURATION) / 1000).coerceAtLeast(0)
+                publishProgress(framesPlayed.get())
+            }
             codec = MediaCodec.createDecoderByType(mime).apply {
                 configure(format, null, null, 0)
                 start()
@@ -323,5 +447,8 @@ class HostMusicPlayer(
     private companion object {
         const val TIMEOUT_US = 10_000L
         const val MAX_FOLDER_DEPTH = 3
+
+        /** 25 frames of 20 ms: progress updates twice a second. */
+        const val PROGRESS_EVERY_FRAMES = 500 / AudioConfig.FRAME_DURATION_MS
     }
 }

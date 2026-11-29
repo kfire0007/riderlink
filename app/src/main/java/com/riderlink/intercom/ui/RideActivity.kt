@@ -2,12 +2,21 @@ package com.riderlink.intercom.ui
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
+import android.content.res.ColorStateList
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.widget.TextView
+import android.view.WindowManager
+import com.riderlink.intercom.databinding.ItemRiderBinding
+import java.util.Locale
+import kotlinx.coroutines.delay
 import androidx.appcompat.app.AlertDialog
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,10 +27,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.riderlink.intercom.R
 import com.riderlink.intercom.RiderLinkApp
-import com.riderlink.intercom.audio.MicSensitivity
 import com.riderlink.intercom.databinding.ActivityRideBinding
 import com.riderlink.intercom.music.MusicLevel
+import com.riderlink.intercom.music.MusicProgress
 import com.riderlink.intercom.music.MusicState
+import com.riderlink.intercom.music.RepeatMode
 import com.riderlink.intercom.oem.BatteryOptimizationHelper
 import com.riderlink.intercom.ride.LinkKind
 import com.riderlink.intercom.ride.LinkStatus
@@ -49,6 +59,10 @@ class RideActivity : AppCompatActivity() {
 
     /** Group host: the Invite sheet (spec 8.4), made on first use. */
     private var inviteSheet: InviteSheet? = null
+
+    /** Talk mode, mic sensitivity, Sun mode, Diagnostics. */
+    private lateinit var settingsSheet: RideSettingsSheet
+    private var pocketMode = false
 
     /** Two-way host: when to stop showing "another phone tried to join" (ADR 0006). */
     private var refusedSeen = 0
@@ -80,20 +94,23 @@ class RideActivity : AppCompatActivity() {
 
         binding.btnCockpitCenter.setOnClickListener {
             if (voice.talkControlState.value.mode == TalkMode.HANDS_FREE) {
+                it.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 voice.toggleMute()
             }
         }
 
-        binding.btnCockpitCenter.setOnTouchListener { _, event ->
+        binding.btnCockpitCenter.setOnTouchListener { view, event ->
             if (voice.talkControlState.value.mode != TalkMode.PUSH_TO_TALK) {
                 return@setOnTouchListener false
             }
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     voice.setPttPressed(true)
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY_RELEASE)
                     voice.setPttPressed(false)
                     true
                 }
@@ -101,41 +118,31 @@ class RideActivity : AppCompatActivity() {
             }
         }
 
-        binding.toggleTalkMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            val mode = if (checkedId == R.id.btnModeHandsFree) TalkMode.HANDS_FREE else TalkMode.PUSH_TO_TALK
-            if (voice.talkControlState.value.mode != mode) {
-                voice.setTalkMode(mode)
+        settingsSheet = RideSettingsSheet(
+            this,
+            onTalkMode = { mode -> if (voice.talkControlState.value.mode != mode) voice.setTalkMode(mode) },
+            onMicSensitivity = { s -> if (voice.talkControlState.value.micSensitivity != s) voice.setMicSensitivity(s) },
+            onToggleDiagnostics = {
+                val root = binding.diagnosticsDrawer.root
+                root.visibility = if (root.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                if (root.visibility == View.VISIBLE) binding.rideScroll.post { binding.rideScroll.smoothScrollTo(0, root.top) }
             }
-        }
+        )
+        binding.btnRideSettings.setOnClickListener { settingsSheet.show(voice.talkControlState.value) }
 
-        binding.toggleMicSensitivity.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            val sensitivity = MIC_SENSITIVITY_BUTTONS.entries.firstOrNull { it.value == checkedId }?.key
-                ?: return@addOnButtonCheckedListener
-            if (voice.talkControlState.value.micSensitivity != sensitivity) voice.setMicSensitivity(sensitivity)
-        }
+        binding.btnSunMode.setIconResource(if (SunMode.isOn(this)) R.drawable.ic_moon else R.drawable.ic_sun)
+        binding.btnSunMode.setOnClickListener { SunMode.set(this, !SunMode.isOn(this)) }
 
-        binding.btnToggleDiagnostics.setOnClickListener {
-            val root = binding.diagnosticsDrawer.root
-            root.visibility = if (root.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        binding.btnPocketMode.setOnClickListener { setPocketMode(true) }
+        binding.pocketOverlay.setOnLongClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            setPocketMode(false)
+            true
         }
+        if (savedInstanceState?.getBoolean(STATE_POCKET) == true) setPocketMode(true)
 
-        binding.txtRideAlert.setOnClickListener {
-            val ride = app.ride.state.value
-            if (callVolumeIsLow()) {
-                // Show Android's own call-volume slider so the rider can turn it up.
-                audioManager.adjustStreamVolume(AudioManager.STREAM_VOICE_CALL, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
-            }
-            if (ride.phase is RidePhase.NetworkLost || ride.phase is RidePhase.Failed) {
-                if (ride.role == RideRole.HOST) {
-                    // A Host retry issues a new invitation, which only the pairing screen can show.
-                    goToHostPairing()
-                } else {
-                    app.ride.retry()
-                }
-            }
-        }
+        binding.alertCard.setOnClickListener { onAlertAction() }
+        binding.btnAlertAction.setOnClickListener { onAlertAction() }
 
         setUpMusicCard()
         setUpRideLogger()
@@ -144,12 +151,109 @@ class RideActivity : AppCompatActivity() {
             sheet.show(app.ride.state.value)
         }
 
+        // A tap only explains; holding ends the ride, so a pocket tap can't.
         binding.btnEndRide.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.REJECT)
+            Toast.makeText(this, R.string.end_ride_hold_hint, Toast.LENGTH_SHORT).show()
+        }
+        binding.btnEndRide.setOnLongClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             app.ride.end()
             goHome()
+            true
         }
 
         observeRide()
+        observeMicLevelAndClock()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_POCKET, pocketMode)
+    }
+
+    /**
+     * Pocket mode: a black, dimmed screen that ignores every touch until held, so a phone in a pocket
+     * or on a mount can't mute or end the ride by accident. The screen stays on, so the volume keys
+     * still work for push-to-talk.
+     */
+    private fun setPocketMode(on: Boolean) {
+        pocketMode = on
+        binding.pocketOverlay.visibility = if (on) View.VISIBLE else View.GONE
+        val attrs = window.attributes
+        attrs.screenBrightness = if (on) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        window.attributes = attrs
+        if (on) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            settingsSheet.dismiss()
+            inviteSheet?.dismiss()
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    /** The alert's action: Retry when the link is gone, the call-volume slider when it is low. */
+    private fun onAlertAction() {
+        val ride = app.ride.state.value
+        if (callVolumeIsLow()) {
+            // Show Android's own call-volume slider so the rider can turn it up.
+            audioManager.adjustStreamVolume(AudioManager.STREAM_VOICE_CALL, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+        }
+        if (ride.phase is RidePhase.NetworkLost || ride.phase is RidePhase.Failed) {
+            if (ride.role == RideRole.HOST) {
+                // A Host retry issues a new invitation, which only the pairing screen can show.
+                goToHostPairing()
+            } else {
+                app.ride.retry()
+            }
+        }
+    }
+
+    /** About 12 times a second: the ring around the talk switch; once a second, the ride clock. */
+    private fun observeMicLevelAndClock() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var ticks = 0
+                while (true) {
+                    val talk = app.voice.talkControlState.value
+                    val reading = app.voice.micReading
+                    val sending = if (talk.mode == TalkMode.HANDS_FREE) !talk.isMuted else talk.isPttTransmitting
+                    val level = if (sending) ((reading.levelDb - MIC_RING_FLOOR_DB) / (MIC_RING_TOP_DB - MIC_RING_FLOOR_DB)) else 0f
+                    val color = when {
+                        talk.mode == TalkMode.PUSH_TO_TALK -> R.color.signal_amber
+                        else -> R.color.live_emerald
+                    }
+                    binding.micLevelRing.show(level, reading.speaking, ContextCompat.getColor(this@RideActivity, color))
+                    if (pocketMode) renderPocket(talk)
+                    if (ticks++ % 12 == 0) renderClock()
+                    delay(80)
+                }
+            }
+        }
+    }
+
+    private fun renderClock() {
+        val ride = app.ride.state.value
+        if (ride.isIdle) return
+        val now = SystemClock.elapsedRealtime()
+        if (rideStartedAt == 0L) rideStartedAt = now
+        val s = (now - rideStartedAt) / 1000
+        binding.txtRideClock.text = if (s >= 3600) {
+            String.format(Locale.US, "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60)
+        } else {
+            String.format(Locale.US, "%d:%02d", s / 60, s % 60)
+        }
+    }
+
+    private fun renderPocket(talk: TalkControlState) {
+        val (text, color) = when {
+            talk.mode == TalkMode.PUSH_TO_TALK && talk.isPttTransmitting -> R.string.ptt_active to POCKET_AMBER
+            talk.mode == TalkMode.PUSH_TO_TALK -> R.string.ptt_idle to POCKET_GREY
+            talk.isMuted -> R.string.mic_muted to POCKET_RED
+            else -> R.string.mic_live to POCKET_GREEN
+        }
+        binding.txtPocketState.setText(text)
+        binding.pocketDot.backgroundTintList = ColorStateList.valueOf(color)
     }
 
     /** The ride logger (ticket 21): the badge and Mark button, and the Diagnostics switch and share. */
@@ -188,6 +292,8 @@ class RideActivity : AppCompatActivity() {
                 .show()
         }
         binding.btnMusicPlay.setOnClickListener { app.music.togglePlay() }
+        binding.btnMusicShuffle.setOnClickListener { app.music.toggleShuffle() }
+        binding.btnMusicRepeat.setOnClickListener { app.music.cycleRepeat() }
         binding.btnMusicNext.setOnClickListener { app.music.next() }
         binding.btnMusicPrevious.setOnClickListener { app.music.previous() }
         binding.toggleMusicLevel.addOnButtonCheckedListener { _, checkedId, isChecked ->
@@ -211,8 +317,9 @@ class RideActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    combine(app.ride.state, app.music.state, app.ride.musicLevel, ::Triple)
-                        .collect { (ride, player, level) -> renderMusic(ride, player, level) }
+                    combine(app.ride.state, app.music.state, app.ride.musicLevel, app.music.progress) { ride, player, level, progress ->
+                        { renderMusic(ride, player, level, progress) }
+                    }.collect { it() }
                 }
                 combine(
                     app.ride.state,
@@ -261,6 +368,7 @@ class RideActivity : AppCompatActivity() {
     private fun goHome() {
         if (leaving) return
         leaving = true
+        rideStartedAt = 0L
         startActivity(Intent(this, HomeActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         })
@@ -278,51 +386,52 @@ class RideActivity : AppCompatActivity() {
     }
 
     private fun renderCockpit(ride: RideState, stats: RideStats, route: AudioRouteState, talk: TalkControlState) {
-        // Link pill
+        // Header: which ride
+        binding.txtRideTitle.setText(if (ride.kind == RideKind.TWO_WAY) R.string.ride_title_two_way else R.string.ride_title_group)
+
+        // Link: signal bars from the worst link's round trip and loss
         val phase = ride.phase
-        when {
+        val (linkText, linkColor, bars) = when {
             ride.anyLinked -> {
-                val rtt = stats.links.firstOrNull()?.stats?.rttMs ?: 0L
-                binding.txtPillLink.text = "Connected $rtt ms"
-                binding.txtPillLink.setTextColor(ContextCompat.getColor(this, R.color.live_emerald))
+                val worst = stats.links.maxByOrNull { it.stats.rttMs }?.stats
+                val rtt = worst?.rttMs ?: 0L
+                val loss = worst?.packetLossPercent?.toDouble() ?: 0.0
+                val level = when {
+                    rtt < 60 && loss < 2 -> 4
+                    rtt < 120 && loss < 5 -> 3
+                    rtt < 250 && loss < 15 -> 2
+                    else -> 1
+                }
+                Triple(getString(R.string.link_connected, rtt.toInt()), if (level >= 3) R.color.live_emerald else R.color.signal_amber, level)
             }
-            ride.links.any { it.status == LinkStatus.RECONNECTING } -> {
-                binding.txtPillLink.text = "Reconnecting"
-                binding.txtPillLink.setTextColor(ContextCompat.getColor(this, R.color.signal_amber))
-            }
-            phase == RidePhase.WaitingForPeers || phase == RidePhase.Linking -> {
-                binding.txtPillLink.text = "Waiting"
-                binding.txtPillLink.setTextColor(ContextCompat.getColor(this, R.color.ink_slate))
-            }
-            else -> {
-                binding.txtPillLink.text = "Offline"
-                binding.txtPillLink.setTextColor(ContextCompat.getColor(this, R.color.cutoff_crimson))
-            }
+            ride.links.any { it.status == LinkStatus.RECONNECTING } ->
+                Triple(getString(R.string.link_reconnecting), R.color.signal_amber, 1)
+            phase == RidePhase.WaitingForPeers || phase == RidePhase.Linking ->
+                Triple(getString(R.string.link_waiting), R.color.ink_slate, 0)
+            else -> Triple(getString(R.string.link_offline), R.color.cutoff_crimson, 0)
         }
+        binding.txtPillLink.text = linkText
+        binding.txtPillLink.setTextColor(ContextCompat.getColor(this, linkColor))
+        binding.imgLinkBars.setImageResource(SIGNAL_BARS[bars])
+        binding.imgLinkBars.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(this, linkColor))
 
-        // Audio pill
-        binding.txtPillAudio.text = when (route.routeType) {
-            AudioRouteType.BLUETOOTH_HEADSET -> "Bluetooth"
-            AudioRouteType.WIRED_HEADSET -> "Wired"
-            AudioRouteType.PHONE_SPEAKER -> "Speaker"
-        }
-        binding.txtPillAudio.setTextColor(
-            ContextCompat.getColor(
-                this,
-                if (route.isSpeakerFallback || route.usingPhoneMicWithHeadset) R.color.signal_amber else R.color.ink_white
-            )
+        // Audio: where it goes; amber when it isn't the headset
+        val audioWarn = route.isSpeakerFallback || route.usingPhoneMicWithHeadset
+        binding.txtPillAudio.setText(
+            when (route.routeType) {
+                AudioRouteType.BLUETOOTH_HEADSET -> R.string.audio_bluetooth
+                AudioRouteType.WIRED_HEADSET -> R.string.audio_wired
+                AudioRouteType.PHONE_SPEAKER -> R.string.audio_speaker
+            }
         )
+        binding.imgAudioRoute.setImageResource(
+            if (route.routeType == AudioRouteType.PHONE_SPEAKER) R.drawable.ic_speaker else R.drawable.ic_headset
+        )
+        val audioColor = ContextCompat.getColor(this, if (audioWarn) R.color.signal_amber else R.color.ink_white)
+        binding.txtPillAudio.setTextColor(audioColor)
+        binding.imgAudioRoute.imageTintList = ColorStateList.valueOf(audioColor)
 
-        // Mode pill & toggle sync
-        binding.txtPillMode.setText(
-            if (talk.mode == TalkMode.HANDS_FREE) R.string.mode_hands_free else R.string.mode_ptt
-        )
-        val desiredToggleId = if (talk.mode == TalkMode.HANDS_FREE) R.id.btnModeHandsFree else R.id.btnModePtt
-        if (binding.toggleTalkMode.checkedButtonId != desiredToggleId) {
-            binding.toggleTalkMode.check(desiredToggleId)
-        }
-        val sensitivityButton = MIC_SENSITIVITY_BUTTONS.getValue(talk.micSensitivity)
-        if (binding.toggleMicSensitivity.checkedButtonId != sensitivityButton) binding.toggleMicSensitivity.check(sensitivityButton)
+        settingsSheet.render(talk)
 
         // Two-way host: a phone was turned away just now.
         if (ride.refusedRiders > refusedSeen) {
@@ -330,34 +439,33 @@ class RideActivity : AppCompatActivity() {
             refusedAlertUntil = android.os.SystemClock.elapsedRealtime() + REFUSED_ALERT_MS
         }
         val refusedNow = android.os.SystemClock.elapsedRealtime() < refusedAlertUntil
-        // Alert strip priority: local call > peer call > network gone > reconnecting > speaker fallback
-        val alertText = when {
-            refusedNow && ride.role == RideRole.HOST -> getString(R.string.warn_two_way_refused)
-            talk.isLocalCallPaused -> getString(R.string.warn_local_on_call)
-            talk.isPeerOnCall -> getString(R.string.warn_peer_on_call)
-            ride.youAreHostMuted -> getString(R.string.warn_you_are_host_muted)
-            phase is RidePhase.NetworkLost -> "${phase.message} Tap here to try again."
-            phase is RidePhase.Failed -> "${phase.message} Tap here to try again."
-            ride.links.isNotEmpty() && !ride.anyLinked -> getString(R.string.warn_reconnecting)
-            route.isSpeakerFallback -> getString(R.string.warn_speaker_fallback)
-            route.headsetHasNoMic -> getString(R.string.warn_headset_has_no_mic)
-            route.usingPhoneMicWithHeadset -> getString(R.string.warn_headset_mic_not_used)
-            callVolumeIsLow() -> getString(
-                R.string.warn_call_volume_low,
-                audioManager.getStreamVolume(AudioManager.STREAM_VOICE_CALL),
-                audioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
+        // One alert at a time, by priority: red when the link is gone, amber for the rest; an action
+        // button when there is something to do about it.
+        val alert: Alert? = when {
+            refusedNow && ride.role == RideRole.HOST -> Alert(getString(R.string.warn_two_way_refused))
+            talk.isLocalCallPaused -> Alert(getString(R.string.warn_local_on_call))
+            talk.isPeerOnCall -> Alert(getString(R.string.warn_peer_on_call))
+            ride.youAreHostMuted -> Alert(getString(R.string.warn_you_are_host_muted), error = true)
+            phase is RidePhase.NetworkLost -> Alert(phase.message, error = true, action = R.string.alert_retry)
+            phase is RidePhase.Failed -> Alert(phase.message, error = true, action = R.string.alert_retry)
+            ride.links.isNotEmpty() && !ride.anyLinked -> Alert(getString(R.string.warn_reconnecting), error = true)
+            route.isSpeakerFallback -> Alert(getString(R.string.warn_speaker_fallback))
+            route.headsetHasNoMic -> Alert(getString(R.string.warn_headset_has_no_mic))
+            route.usingPhoneMicWithHeadset -> Alert(getString(R.string.warn_headset_mic_not_used))
+            callVolumeIsLow() -> Alert(
+                getString(
+                    R.string.warn_call_volume_low,
+                    audioManager.getStreamVolume(AudioManager.STREAM_VOICE_CALL),
+                    audioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
+                ),
+                action = R.string.alert_volume
             )
-            ride.role == RideRole.HOST && app.voice.hostStruggling -> getString(R.string.warn_host_struggling)
+            ride.role == RideRole.HOST && app.voice.hostStruggling -> Alert(getString(R.string.warn_host_struggling))
             ride.role == RideRole.HOST && ride.links.count { it.kind == LinkKind.ANDROID } > CROWDED_AFTER_PEERS ->
-                getString(R.string.warn_group_crowded, ride.links.count { it.kind == LinkKind.ANDROID } + 1)
+                Alert(getString(R.string.warn_group_crowded, ride.links.count { it.kind == LinkKind.ANDROID } + 1))
             else -> null
         }
-        if (alertText != null) {
-            binding.txtRideAlert.visibility = View.VISIBLE
-            binding.txtRideAlert.text = alertText
-        } else {
-            binding.txtRideAlert.visibility = View.GONE
-        }
+        renderAlert(alert)
 
         // Center cockpit switch
         if (talk.mode == TalkMode.HANDS_FREE) {
@@ -378,9 +486,9 @@ class RideActivity : AppCompatActivity() {
             if (talk.isPttTransmitting) {
                 binding.btnCockpitCenter.setBackgroundResource(R.drawable.bg_cockpit_ring_ptt_active)
                 binding.txtCenterPrimary.setText(R.string.ptt_active)
-                binding.txtCenterPrimary.setTextColor(ContextCompat.getColor(this, R.color.cockpit_black))
+                binding.txtCenterPrimary.setTextColor(ContextCompat.getColor(this, R.color.on_signal))
                 binding.txtCenterSub.setText(R.string.ptt_active_sub)
-                binding.txtCenterSub.setTextColor(ContextCompat.getColor(this, R.color.cockpit_black))
+                binding.txtCenterSub.setTextColor(ContextCompat.getColor(this, R.color.on_signal))
             } else {
                 binding.btnCockpitCenter.setBackgroundResource(R.drawable.bg_cockpit_ring_ptt_idle)
                 binding.txtCenterPrimary.setText(R.string.ptt_idle)
@@ -388,6 +496,34 @@ class RideActivity : AppCompatActivity() {
                 binding.txtCenterSub.setText(R.string.ptt_idle_sub)
                 binding.txtCenterSub.setTextColor(ContextCompat.getColor(this, R.color.ink_slate))
             }
+        }
+    }
+
+    private data class Alert(val text: String, val error: Boolean = false, val action: Int? = null)
+
+    private fun renderAlert(alert: Alert?) {
+        if (alert == null) {
+            binding.alertCard.visibility = View.GONE
+            return
+        }
+        binding.alertCard.visibility = View.VISIBLE
+        binding.alertCard.setBackgroundResource(if (alert.error) R.drawable.bg_error_strip else R.drawable.bg_alert_strip)
+        binding.imgAlertIcon.setImageResource(if (alert.error) R.drawable.ic_error else R.drawable.ic_warning)
+        binding.imgAlertIcon.imageTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(this, if (alert.error) R.color.cutoff_crimson else R.color.signal_amber)
+        )
+        binding.txtRideAlert.text = alert.text
+        binding.txtRideAlert.setTextColor(
+            ContextCompat.getColor(this, if (alert.error) R.color.crimson_on_container else R.color.amber_on_container)
+        )
+        if (alert.action != null) {
+            binding.btnAlertAction.visibility = View.VISIBLE
+            binding.btnAlertAction.setText(alert.action)
+            binding.btnAlertAction.setTextColor(
+                ContextCompat.getColor(this, if (alert.error) R.color.cutoff_crimson else R.color.signal_amber)
+            )
+        } else {
+            binding.btnAlertAction.visibility = View.GONE
         }
     }
 
@@ -412,72 +548,133 @@ class RideActivity : AppCompatActivity() {
         if (roster == shownRoster) return
         shownRoster = roster
         binding.panelRoster.visibility = if (roster.size > (if (twoWay) 0 else 1)) View.VISIBLE else View.GONE
+        binding.txtRosterTitle.text = getString(R.string.roster_title_count, roster.size)
         val list = binding.rosterList
+        pulses.forEach { it.cancel() }
+        pulses.clear()
         list.removeAllViews()
         for (rider in roster) {
-            val badges = buildList {
+            val row = ItemRiderBinding.inflate(layoutInflater, list, false)
+            val status = buildList {
                 if (rider.speaking) add(getString(R.string.roster_speaking))
                 if (rider.away) add(getString(R.string.roster_away)) else if (rider.reconnecting) add(getString(R.string.roster_reconnecting))
                 if (rider.onCall) add(getString(R.string.roster_on_call))
                 if (rider.hostMuted) add(getString(R.string.roster_muted))
                 if (rider.recording) add(getString(R.string.roster_recording))
             }
-            val name = when {
-                rider.isYou -> getString(R.string.roster_you, rider.name)
-                rider.isHost -> getString(R.string.roster_host, rider.name)
-                else -> rider.name
+            val (fill, ink) = when {
+                rider.hostMuted -> R.color.panel_raised to R.color.ink_dim
+                rider.away || rider.reconnecting -> R.color.amber_container to R.color.amber_on_container
+                rider.speaking -> R.color.live_emerald to R.color.on_signal
+                else -> R.color.panel_raised to R.color.ink_white
             }
-            val color = when {
-                rider.hostMuted -> R.color.ink_slate
-                rider.away || rider.reconnecting -> R.color.signal_amber
-                rider.speaking -> R.color.live_emerald
-                else -> R.color.ink_white
+            row.riderAvatar.text = rider.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+            row.riderAvatar.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, fill))
+            row.riderAvatar.setTextColor(ContextCompat.getColor(this, ink))
+            row.riderName.text = rider.name
+            row.riderName.setTextColor(ContextCompat.getColor(this, if (rider.hostMuted) R.color.ink_dim else R.color.ink_white))
+            row.riderStatus.visibility = if (status.isEmpty()) View.GONE else View.VISIBLE
+            row.riderStatus.text = status.joinToString(" · ")
+            row.riderStatus.setTextColor(
+                ContextCompat.getColor(
+                    this,
+                    when {
+                        rider.away || rider.reconnecting -> R.color.signal_amber
+                        rider.speaking -> R.color.live_emerald
+                        else -> R.color.ink_slate
+                    }
+                )
+            )
+            val role = when {
+                rider.isYou -> R.string.role_you
+                rider.isHost -> R.string.role_host
+                else -> null
             }
-            val row = TextView(this).apply {
-                text = if (badges.isEmpty()) "● $name" else "● $name · ${badges.joinToString(" · ")}"
-                setTextColor(ContextCompat.getColor(context, color))
-                textSize = 16f
-                minHeight = (40 * resources.displayMetrics.density).toInt()
-                gravity = android.view.Gravity.CENTER_VERTICAL
+            row.riderRole.visibility = if (role == null) View.GONE else View.VISIBLE
+            if (role != null) row.riderRole.setText(role)
+            if (rider.speaking) {
+                // A soft pulse behind the initial while they talk.
+                row.riderHalo.visibility = View.VISIBLE
+                pulses += ObjectAnimator.ofPropertyValuesHolder(
+                    row.riderHalo,
+                    PropertyValuesHolder.ofFloat(View.SCALE_X, 0.85f, 1.1f),
+                    PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.85f, 1.1f)
+                ).apply {
+                    duration = 600
+                    repeatMode = ValueAnimator.REVERSE
+                    repeatCount = ValueAnimator.INFINITE
+                    start()
+                }
             }
             if (ride.role == RideRole.HOST && !rider.isYou && !twoWay) {
-                row.setOnClickListener { offerHostActions(rider) }
+                row.root.setOnClickListener { offerHostActions(rider) }
+            } else {
+                row.root.isClickable = false
+                row.root.background = null
             }
-            list.addView(row)
+            list.addView(row.root)
         }
     }
+
+    private val pulses = mutableListOf<ObjectAnimator>()
 
     /**
      * The music card. The Host always sees it (with the player); a Peer sees it once the Host plays
      * something, and only picks how loud it hears the music.
      */
-    private fun renderMusic(ride: RideState, player: MusicState, level: MusicLevel) {
+    private fun renderMusic(ride: RideState, player: MusicState, level: MusicLevel, progress: MusicProgress) {
         val hosting = ride.role == RideRole.HOST
         val show = !ride.isIdle && (hosting || ride.nowPlaying != null)
         binding.panelMusic.visibility = if (show) View.VISIBLE else View.GONE
         if (!show) return
 
-        binding.rowMusicTransport.visibility = if (hosting) View.VISIBLE else View.GONE
         val track = player.current
-        binding.txtNowPlaying.text = when {
-            !hosting -> ride.nowPlaying
-            track == null -> getString(R.string.music_empty_host)
-            else -> {
-                val title = if (player.queue.size > 1) {
-                    getString(R.string.music_track_of, track.title, player.index + 1, player.queue.size)
-                } else {
-                    track.title
-                }
-                if (player.playing) title else getString(R.string.music_paused, title)
-            }
+        val hostControls = if (hosting) View.VISIBLE else View.GONE
+        binding.rowMusicTransport.visibility = hostControls
+        binding.btnMusicAdd.visibility = hostControls
+        binding.rowMusicProgress.visibility = if (hosting && track != null) View.VISIBLE else View.GONE
+
+        if (!hosting) {
+            binding.txtNowPlaying.text = ride.nowPlaying
+            binding.txtMusicMeta.visibility = View.VISIBLE
+            binding.txtMusicMeta.setText(R.string.music_peer_hint)
+        } else if (track == null) {
+            binding.txtNowPlaying.setText(R.string.music_empty_host)
+            binding.txtMusicMeta.visibility = View.GONE
+        } else {
+            binding.txtNowPlaying.text = track.title
+            binding.txtMusicMeta.visibility = View.VISIBLE
+            binding.txtMusicMeta.text = getString(
+                if (player.playing) R.string.music_meta else R.string.music_meta_paused,
+                player.index + 1,
+                player.queue.size
+            )
+            val duration = progress.durationMs
+            binding.progressMusic.isIndeterminate = false
+            binding.progressMusic.progress =
+                if (duration > 0) (progress.positionMs * 1000 / duration).toInt().coerceIn(0, 1000) else 0
+            binding.txtMusicElapsed.text = clock(progress.positionMs)
+            binding.txtMusicDuration.text = if (duration > 0) clock(duration) else ""
         }
         if (hosting) {
             val hasQueue = player.queue.isNotEmpty()
             binding.btnMusicPlay.isEnabled = hasQueue
             binding.btnMusicNext.isEnabled = hasQueue
             binding.btnMusicPrevious.isEnabled = hasQueue
+            binding.btnMusicShuffle.isEnabled = hasQueue
+            binding.btnMusicRepeat.isEnabled = hasQueue
             binding.btnMusicPlay.setIconResource(if (player.playing) R.drawable.ic_music_pause else R.drawable.ic_music_play)
             binding.btnMusicPlay.contentDescription = getString(if (player.playing) R.string.music_pause else R.string.music_play)
+            binding.btnMusicShuffle.isChecked = player.shuffle
+            binding.btnMusicRepeat.isChecked = player.repeat != RepeatMode.OFF
+            binding.btnMusicRepeat.setIconResource(if (player.repeat == RepeatMode.ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
+            binding.btnMusicRepeat.contentDescription = getString(
+                when (player.repeat) {
+                    RepeatMode.OFF -> R.string.music_repeat_off
+                    RepeatMode.ALL -> R.string.music_repeat_all
+                    RepeatMode.ONE -> R.string.music_repeat_one
+                }
+            )
         }
         // A Two-way ride has no music level per rider (ADR 0006).
         val levels = if (ride.kind == RideKind.TWO_WAY) View.GONE else View.VISIBLE
@@ -485,6 +682,11 @@ class RideActivity : AppCompatActivity() {
         binding.txtMusicLevelLabel.visibility = levels
         val wanted = LEVEL_BUTTONS.getValue(level)
         if (binding.toggleMusicLevel.checkedButtonId != wanted) binding.toggleMusicLevel.check(wanted)
+    }
+
+    private fun clock(ms: Long): String {
+        val s = ms / 1000
+        return String.format(Locale.US, "%d:%02d", s / 60, s % 60)
     }
 
     private fun offerHostActions(rider: RosterRider) {
@@ -521,16 +723,30 @@ class RideActivity : AppCompatActivity() {
     )
 
     private companion object {
+        /** When this ride's clock started (survives the screen recreating itself, e.g. for Sun mode). */
+        var rideStartedAt = 0L
+
+        const val STATE_POCKET = "pocket_mode"
+
+        /** The talk switch ring: silent below the floor, full at the top. */
+        const val MIC_RING_FLOOR_DB = -55f
+        const val MIC_RING_TOP_DB = -12f
+
+        /** Pocket mode is always black, in either palette. */
+        const val POCKET_GREEN = 0xFF22C55E.toInt()
+        const val POCKET_RED = 0xFFEF4444.toInt()
+        const val POCKET_AMBER = 0xFFF59E0B.toInt()
+        const val POCKET_GREY = 0xFF6B7280.toInt()
+
         /** How long the Two-way host is told another phone was turned away. */
         const val REFUSED_ALERT_MS = 10_000L
 
         /** Below 40% of the call volume, voice and music are too quiet to hear on a ride. */
         const val LOW_CALL_VOLUME_TENTHS = 4
 
-        val MIC_SENSITIVITY_BUTTONS = mapOf(
-            MicSensitivity.LOW to R.id.btnMicLow,
-            MicSensitivity.NORMAL to R.id.btnMicNormal,
-            MicSensitivity.HIGH to R.id.btnMicHigh
+        val SIGNAL_BARS = intArrayOf(
+            R.drawable.ic_signal_0, R.drawable.ic_signal_1, R.drawable.ic_signal_2,
+            R.drawable.ic_signal_3, R.drawable.ic_signal_4
         )
 
         /** Above this many Android Peers the Host suggests the Wi-Fi may get crowded (spec: 6 phones is the sweet spot). */

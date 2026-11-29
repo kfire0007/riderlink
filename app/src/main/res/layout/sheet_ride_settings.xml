@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ride settings: set once, not while riding, so they live off the ride screen. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="20dp"
+    android:paddingBottom="24dp">
+
+    <com.google.android.material.bottomsheet.BottomSheetDragHandleView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/ride_settings_title"
+        android:textAppearance="@style/TextAppearance.RiderLink.Headline" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:text="@string/talk_mode_label"
+        android:textAppearance="@style/TextAppearance.RiderLink.Overline" />
+
+    <com.google.android.material.button.MaterialButtonToggleGroup
+        android:id="@+id/toggleTalkMode"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        app:checkedButton="@+id/btnModeHandsFree"
+        app:selectionRequired="true"
+        app:singleSelection="true">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnModeHandsFree"
+            style="@style/Widget.RiderLink.Button.Segment"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_weight="1"
+            android:text="@string/mode_hands_free" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnModePtt"
+            style="@style/Widget.RiderLink.Button.Segment"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_weight="1"
+            android:text="@string/mode_ptt" />
+    </com.google.android.material.button.MaterialButtonToggleGroup>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:text="@string/mic_sensitivity_title"
+        android:textAppearance="@style/TextAppearance.RiderLink.Overline" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:text="@string/mic_sensitivity_label"
+        android:textAppearance="@style/TextAppearance.RiderLink.Caption" />
+
+    <com.google.android.material.button.MaterialButtonToggleGroup
+        android:id="@+id/toggleMicSensitivity"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        app:selectionRequired="true"
+        app:singleSelection="true">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnMicLow"
+            style="@style/Widget.RiderLink.Button.Segment"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:text="@string/mic_sensitivity_low" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnMicNormal"
+            style="@style/Widget.RiderLink.Button.Segment"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:text="@string/mic_sensitivity_normal" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnMicHigh"
+            style="@style/Widget.RiderLink.Button.Segment"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:text="@string/mic_sensitivity_high" />
+    </com.google.android.material.button.MaterialButtonToggleGroup>
+
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/switchSunMode"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:minHeight="56dp"
+        android:text="@string/sun_mode_label"
+        android:textAppearance="@style/TextAppearance.RiderLink.Body" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnToggleDiagnostics"
+        style="@style/Widget.RiderLink.Button.Secondary"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="12dp"
+        android:text="@string/diagnostics_button" />
+</LinearLayout>

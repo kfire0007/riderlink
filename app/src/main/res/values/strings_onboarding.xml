@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- First-run guide (OnboardingActivity) -->
+    <string name="onboard_skip">Skip</string>
+    <string name="onboard_back">Back</string>
+    <string name="onboard_next">Next</string>
+    <string name="onboard_start_riding">Start riding</string>
+    <string name="onboard_step_of">Step %1$d of 3</string>
+    <string name="onboard_granted">Allowed</string>
+
+    <!-- Step 1: permissions -->
+    <string name="onboard_perm_headline">A few permissions first</string>
+    <string name="onboard_perm_body">RiderLink runs entirely between your phones. Nothing leaves the ride. Here is what it needs and why.</string>
+    <string name="onboard_perm_mic_title">Microphone</string>
+    <string name="onboard_perm_mic_desc">Carries your voice to the other riders.</string>
+    <string name="onboard_perm_wifi_title">Nearby Wi-Fi devices</string>
+    <string name="onboard_perm_wifi_desc">Creates and finds the private ride link between phones. Some Android versions call this Location; it is only used for Wi-Fi.</string>
+    <string name="onboard_perm_notify_title">Notifications</string>
+    <string name="onboard_perm_notify_desc">Keeps the ride running with the screen off, with a notification you can tap to return.</string>
+    <string name="onboard_perm_calls_title">Calls and Bluetooth</string>
+    <string name="onboard_perm_calls_desc">Pauses the intercom when a phone call comes in and routes audio to your headset.</string>
+    <string name="onboard_perm_allow">Allow</string>
+    <string name="onboard_perm_open_settings">Open app settings</string>
+    <string name="onboard_perm_all_set">All permissions allowed</string>
+    <string name="onboard_perm_some_missing">You can allow the rest later, before your first ride.</string>
+
+    <!-- Step 2: headset -->
+    <string name="onboard_headset_headline">Pair your headset</string>
+    <string name="onboard_headset_body">RiderLink sounds best with a Bluetooth helmet headset that has a boom mic. Earbuds work too.</string>
+    <string name="onboard_headset_tip1">In Bluetooth settings, pair it with calls / phone audio turned on.</string>
+    <string name="onboard_headset_tip2">On a helmet intercom, use its phone connection, not helmet-to-helmet.</string>
+    <string name="onboard_headset_tip3">Put the boom mic close to your mouth, behind the visor.</string>
+    <string name="onboard_headset_tip4">Turn up the call volume with the volume keys while RiderLink is open.</string>
+    <string name="onboard_headset_choosing">Choosing a headset</string>
+
+    <!-- Step 3: battery -->
+    <string name="onboard_battery_headline">Keep the ride alive</string>
+    <string name="onboard_battery_body">With the screen off, Android may stop apps to save battery. Allow unrestricted background battery so the intercom keeps running for the whole ride.</string>
+    <string name="onboard_battery_ready">Ready</string>
+    <string name="onboard_battery_needed">Setup needed</string>
+    <string name="onboard_battery_label">Background battery</string>
+</resources>

@@ -1,31 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Cockpit palette. Brand signals stay; neutrals step up in even surface levels. -->
-    <color name="cockpit_black">#0A0B0D</color>
-    <color name="panel_asphalt">#15171A</color>
-    <color name="panel_pressed">#1E2125</color>
-    <color name="panel_raised">#24282D</color>
-    <color name="bezel_steel">#2C3036</color>
-    <color name="bezel_soft">#1F2227</color>
-
-    <color name="signal_amber">#F59E0B</color>
-    <color name="amber_container">#261A04</color>
-    <color name="amber_on_container">#FCD34D</color>
-    <color name="live_emerald">#22C55E</color>
-    <color name="emerald_container">#0A2216</color>
-    <color name="emerald_on_container">#86EFAC</color>
-    <color name="cutoff_crimson">#EF4444</color>
-    <color name="crimson_container">#2A0E10</color>
-    <color name="crimson_on_container">#FCA5A5</color>
-
-    <color name="ink_white">#F8FAFC</color>
-    <color name="ink_slate">#94A3B8</color>
-    <color name="ink_dim">#64748B</color>
+    <!-- Day: Sun mode, high contrast for bright daylight. The night palette is in values-night -->
+    <color name="cockpit_black">#EEF0F3</color>
+    <color name="panel_asphalt">#FFFFFF</color>
+    <color name="panel_pressed">#E4E7EB</color>
+    <color name="panel_raised">#D9DDE3</color>
+    <color name="bezel_steel">#B9C0C9</color>
+    <color name="bezel_soft">#D5DAE0</color>
+    <color name="signal_amber">#B45309</color>
+    <color name="amber_container">#FEF3C7</color>
+    <color name="amber_on_container">#78350F</color>
+    <color name="live_emerald">#15803D</color>
+    <color name="emerald_container">#DCFCE7</color>
+    <color name="emerald_on_container">#14532D</color>
+    <color name="cutoff_crimson">#B91C1C</color>
+    <color name="crimson_container">#FEE2E2</color>
+    <color name="crimson_on_container">#7F1D1D</color>
+    <color name="ink_white">#05070A</color>
+    <color name="ink_slate">#334155</color>
+    <color name="ink_dim">#4B5563</color>
     <color name="qr_frame_white">#FFFFFF</color>
-
-    <!-- Halo rings around the cockpit switch -->
-    <color name="halo_emerald">#3322C55E</color>
-    <color name="halo_crimson">#33EF4444</color>
-    <color name="halo_amber">#40F59E0B</color>
-    <color name="halo_steel">#222C3036</color>
+    <color name="halo_emerald">#4015803D</color>
+    <color name="halo_crimson">#40B91C1C</color>
+    <color name="halo_amber">#50B45309</color>
+    <color name="halo_steel">#33475569</color>
+    <color name="on_signal">#FFFFFF</color>
+    <color name="on_danger">#FFFFFF</color>
+    <color name="plate_glow">#FDE68A</color>
+    <color name="pocket_black">#000000</color>
 </resources>

@@ -1,22 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.RiderLink" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.RiderLink" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/cockpit_black</item>
         <item name="android:colorBackground">@color/cockpit_black</item>
         <item name="android:statusBarColor">@color/cockpit_black</item>
         <item name="android:navigationBarColor">@color/cockpit_black</item>
+        <item name="android:windowLightStatusBar">@bool/light_system_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/light_system_bars</item>
 
         <!-- Full Material 3 color roles, so no default purple shows up anywhere -->
         <item name="colorPrimary">@color/signal_amber</item>
-        <item name="colorOnPrimary">@color/cockpit_black</item>
+        <item name="colorOnPrimary">@color/on_signal</item>
         <item name="colorPrimaryContainer">@color/amber_container</item>
         <item name="colorOnPrimaryContainer">@color/amber_on_container</item>
         <item name="colorSecondary">@color/live_emerald</item>
-        <item name="colorOnSecondary">@color/cockpit_black</item>
+        <item name="colorOnSecondary">@color/on_signal</item>
         <item name="colorSecondaryContainer">@color/amber_container</item>
         <item name="colorOnSecondaryContainer">@color/amber_on_container</item>
         <item name="colorTertiary">@color/live_emerald</item>
-        <item name="colorOnTertiary">@color/cockpit_black</item>
+        <item name="colorOnTertiary">@color/on_signal</item>
         <item name="colorError">@color/cutoff_crimson</item>
         <item name="colorOnError">@color/ink_white</item>
         <item name="colorErrorContainer">@color/crimson_container</item>
@@ -138,7 +140,8 @@
     <!-- Buttons -->
     <style name="Widget.RiderLink.Button.Primary" parent="Widget.Material3.Button">
         <item name="backgroundTint">@color/signal_amber</item>
-        <item name="android:textColor">@color/cockpit_black</item>
+        <item name="android:textColor">@color/on_signal</item>
+        <item name="iconTint">@color/on_signal</item>
         <item name="android:textSize">16sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:letterSpacing">0.01</item>
@@ -154,7 +157,8 @@
 
     <style name="Widget.RiderLink.Button.Danger" parent="Widget.RiderLink.Button.Primary">
         <item name="backgroundTint">@color/cutoff_crimson</item>
-        <item name="android:textColor">@color/ink_white</item>
+        <item name="android:textColor">@color/on_danger</item>
+        <item name="iconTint">@color/on_danger</item>
         <item name="rippleColor">#33FFFFFF</item>
     </style>
 
@@ -194,5 +198,35 @@
     <style name="Widget.RiderLink.Button.TextQuiet" parent="Widget.Material3.Button.TextButton">
         <item name="android:textColor">@color/ink_slate</item>
         <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <!-- Square icon-only button (header actions, music transport) -->
+    <style name="Widget.RiderLink.Button.Icon" parent="Widget.RiderLink.Button.Secondary">
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">0dp</item>
+        <item name="android:paddingEnd">0dp</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconPadding">0dp</item>
+        <item name="iconSize">22dp</item>
+        <item name="cornerRadius">14dp</item>
+    </style>
+
+    <!-- An icon that is on or off (shuffle, repeat): amber when on -->
+    <style name="Widget.RiderLink.Button.Icon.Toggle">
+        <item name="android:checkable">true</item>
+        <item name="backgroundTint">@color/segment_bg</item>
+        <item name="strokeColor">@color/segment_stroke</item>
+        <item name="iconTint">@color/segment_text</item>
+    </style>
+
+    <!-- The big round play button -->
+    <style name="Widget.RiderLink.Button.Play" parent="Widget.RiderLink.Button.Primary">
+        <item name="android:paddingStart">0dp</item>
+        <item name="android:paddingEnd">0dp</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconPadding">0dp</item>
+        <item name="iconSize">30dp</item>
+        <item name="cornerRadius">32dp</item>
     </style>
 </resources>

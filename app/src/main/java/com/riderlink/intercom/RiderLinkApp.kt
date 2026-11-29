@@ -51,6 +51,7 @@ class RiderLinkApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLog.init(this)
+        com.riderlink.intercom.ui.SunMode.apply(this)
         profile = RiderProfile(this)
         val io = Executors.newSingleThreadExecutor { r ->
             Thread(r, "RiderLink-Ride-IO").apply { isDaemon = true }
