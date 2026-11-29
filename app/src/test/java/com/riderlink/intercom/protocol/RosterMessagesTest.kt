@@ -33,7 +33,8 @@ class RosterMessagesTest {
     @Test
     fun truncatedRosterIsRejected() {
         val bytes = RosterSync(1, listOf(RosterEntry(1, "Ana", 1))).encode()
-        assertNull(RosterSync.decode(bytes, 0, bytes.size - 2)) // cut into the entry, not just the optional title
+        // Cut into the entry's name, not just the optional title and host-flags bytes.
+        assertNull(RosterSync.decode(bytes, 0, bytes.size - 3))
     }
 
     @Test

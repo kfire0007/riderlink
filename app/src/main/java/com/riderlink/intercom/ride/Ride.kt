@@ -1,6 +1,7 @@
 package com.riderlink.intercom.ride
 
 import com.riderlink.intercom.music.MusicLevel
+import com.riderlink.intercom.protocol.MusicCommand
 import com.riderlink.intercom.protocol.RosterEntry
 import com.riderlink.intercom.protocol.RosterSync
 import com.riderlink.intercom.protocol.SessionToken
@@ -31,7 +32,9 @@ class Ride(
     /** This phone's Rider name, for the Host's own roster entry. */
     private val hostRiderName: () -> String = { "Rider" },
     private val newSessionToken: () -> Int = SessionToken::generate,
-    private val log: (String) -> Unit = {}
+    private val log: (String) -> Unit = {},
+    /** A monotonic clock in ms, for rate-limiting riders' music buttons. */
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L }
 ) {
     private val _state = MutableStateFlow(RideState())
     val state: StateFlow<RideState> = _state.asStateFlow()
@@ -94,6 +97,15 @@ class Ride(
 
     /** Host: riders whose phone records the ride. */
     private val recordingLinks: MutableSet<PeerLink> = ConcurrentHashMap.newKeySet()
+
+    /** Host: the music player riders' buttons reach, and where the Host's switch is kept. */
+    private var musicRemote: MusicRemote? = null
+
+    /** Host: riders may control the group music (the Host's switch; kept across rides). */
+    private var hostAllowsMusicControl = false
+
+    /** Host: when each rider's recent accepted music commands arrived, for the rate limit. */
+    private val musicCommandTimes = HashMap<PeerLink, ArrayDeque<Long>>()
 
     /** Peer: after losing the Host, retry on a backoff and end the ride if it doesn't come back. */
     private val linkLostRetry = LinkLostRetry(
@@ -204,6 +216,32 @@ class Ride(
         publishRoster()
     }
 
+    /**
+     * Host: where riders' accepted music commands go (the group music player), and where the
+     * "riders may control music" switch is kept. Loads the saved switch.
+     */
+    fun attachMusicRemote(remote: MusicRemote) = scheduler.post {
+        musicRemote = remote
+        hostAllowsMusicControl = remote.loadAllowed()
+        publishRoster()
+    }
+
+    /** Host: let riders play/pause and skip the group music from their phones. Kept on this phone. */
+    fun setMusicControlAllowed(allowed: Boolean) = scheduler.post {
+        musicRemote?.saveAllowed(allowed)
+        if (hostAllowsMusicControl == allowed) return@post
+        hostAllowsMusicControl = allowed
+        log("Riders ${if (allowed) "may" else "may not"} control the group music")
+        publishRoster()
+    }
+
+    /** Peer: press Play/Pause, Next or Previous on the Host's group music. Does nothing unless the Host allows it. */
+    fun sendMusicCommand(command: MusicCommand) = scheduler.post {
+        val s = _state.value
+        if (s.role != RideRole.PEER || !s.musicControlAllowed) return@post
+        links.keys.forEach { it.sendMusicCommand(command) }
+    }
+
     /** Peer: tells the Host this rider's music level, whether it's on speaker, and if it records (MUSIC_PREF). */
     private fun sendMusicPrefToHost() {
         if (_state.value.role == RideRole.PEER) links.keys.forEach { it.sendMusicPref(_musicLevel.value, onSpeaker, recording) }
@@ -300,7 +338,8 @@ class Ride(
                     phase = RidePhase.FormingNetwork,
                     role = RideRole.HOST,
                     networkKind = command.kind,
-                    kind = command.rideKind
+                    kind = command.rideKind,
+                    musicControlAllowed = hostAllowsMusicControl
                 )
                 when (command.kind) {
                     NetworkKind.HOTSPOT -> hotspotFormer.start(hotspotEvents(myEpoch, token))
@@ -417,7 +456,9 @@ class Ride(
             phase = phase,
             links = emptyList(),
             roster = emptyList(),
-            invitation = if (s.role == RideRole.HOST) null else s.invitation
+            invitation = if (s.role == RideRole.HOST) null else s.invitation,
+            // A Peer waits for the Host to say again; a Host keeps its own switch.
+            musicControlAllowed = s.role == RideRole.HOST && s.musicControlAllowed
         )
     }
 
@@ -439,6 +480,7 @@ class Ride(
         musicLevels.clear()
         speakerLinks.clear()
         recordingLinks.clear()
+        musicCommandTimes.clear()
         hostSpeaking = false
         speakingLinks = emptySet()
         lastSentRoster = null
@@ -487,6 +529,7 @@ class Ride(
         musicLevels.remove(link)
         speakerLinks.remove(link)
         recordingLinks.remove(link)
+        musicCommandTimes.remove(link)
         if (mutedLinks.remove(link)) mutedSnapshot = mutedLinks.toSet()
         speakingLinks = speakingLinks - link
         publishLinks()
@@ -573,8 +616,8 @@ class Ride(
                 )
             }
         }
-        if (roster != s.roster || s.nowPlaying != hostNowPlaying) {
-            _state.value = s.copy(roster = roster, nowPlaying = hostNowPlaying)
+        if (roster != s.roster || s.nowPlaying != hostNowPlaying || s.musicControlAllowed != hostAllowsMusicControl) {
+            _state.value = s.copy(roster = roster, nowPlaying = hostNowPlaying, musicControlAllowed = hostAllowsMusicControl)
         }
         sendRoster(force = false)
     }
@@ -584,10 +627,11 @@ class Ride(
         if (_state.value.role != RideRole.HOST || links.isEmpty()) return
         val entries = _state.value.roster.map { it.toEntry() }
         val last = lastSentRoster
-        val changed = last == null || last.entries != entries || last.nowPlaying != hostNowPlaying
+        val changed = last == null || last.entries != entries || last.nowPlaying != hostNowPlaying ||
+            last.musicControlAllowed != hostAllowsMusicControl
         if (!force && !changed) return
         if (changed) rosterVersion = (rosterVersion + 1) and 0xFF
-        val sync = RosterSync(rosterVersion, entries, hostNowPlaying)
+        val sync = RosterSync(rosterVersion, entries, hostNowPlaying, hostAllowsMusicControl)
         lastSentRoster = sync
         links.keys.forEach { it.sendRoster(sync) }
     }
@@ -627,9 +671,37 @@ class Ride(
             )
         }
         val s = _state.value
-        if (riders != s.roster || roster.nowPlaying != s.nowPlaying) {
-            _state.value = s.copy(roster = riders, nowPlaying = roster.nowPlaying)
+        if (riders != s.roster || roster.nowPlaying != s.nowPlaying || roster.musicControlAllowed != s.musicControlAllowed) {
+            if (roster.musicControlAllowed != s.musicControlAllowed) {
+                log("The Host ${if (roster.musicControlAllowed) "lets" else "no longer lets"} riders control the music")
+            }
+            _state.value = s.copy(roster = riders, nowPlaying = roster.nowPlaying, musicControlAllowed = roster.musicControlAllowed)
         }
+    }
+
+    // --- Riders' music buttons (Host) --------------------------------------------------------
+
+    /** Host: a rider pressed Play/Pause, Next or Previous. Acted on only if allowed and not too often. */
+    private fun onMusicCommand(link: PeerLink, command: MusicCommand) {
+        if (_state.value.role != RideRole.HOST || link !in links) return
+        if (!withinMusicCommandRate(link)) return
+        val who = "Rider ${riderIdOf(link)} '${riderNameOf(link)}'"
+        if (!hostAllowsMusicControl) {
+            log("$who pressed $command on the group music: ignored, riders may not control it")
+            return
+        }
+        log("$who pressed $command on the group music")
+        musicRemote?.onMusicCommand(command)
+    }
+
+    /** At most [MAX_MUSIC_COMMANDS_PER_WINDOW] per rider in any [MUSIC_COMMAND_WINDOW_MS], so a stuck button can't spam. */
+    private fun withinMusicCommandRate(link: PeerLink): Boolean {
+        val now = nowMs()
+        val times = musicCommandTimes.getOrPut(link) { ArrayDeque() }
+        while (times.isNotEmpty() && now - times.first() >= MUSIC_COMMAND_WINDOW_MS) times.removeFirst()
+        if (times.size >= MAX_MUSIC_COMMANDS_PER_WINDOW) return false
+        times.addLast(now)
+        return true
     }
 
     // --- Stats -----------------------------------------------------------------------------
@@ -722,6 +794,9 @@ class Ride(
             if (changed) publishRoster()
         }
 
+        override fun onMusicCommand(link: PeerLink, command: MusicCommand) =
+            onScheduler(myEpoch) { this@Ride.onMusicCommand(link, command) }
+
         override fun onRemoved(link: PeerLink) = onScheduler(myEpoch) {
             if (_state.value.role == RideRole.PEER) finishIdle(RideOutcome.RemovedByHost)
         }
@@ -734,5 +809,9 @@ class Ride(
 
         /** A Peer repeats its music level every 5 stats ticks (5 s). */
         const val MUSIC_PREF_RESEND_TICKS = 5
+
+        /** A rider's music buttons: at most this many accepted per [MUSIC_COMMAND_WINDOW_MS]. */
+        const val MAX_MUSIC_COMMANDS_PER_WINDOW = 4
+        const val MUSIC_COMMAND_WINDOW_MS = 1_000L
     }
 }

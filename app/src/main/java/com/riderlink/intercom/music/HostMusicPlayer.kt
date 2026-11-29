@@ -165,6 +165,49 @@ class HostMusicPlayer(
     }
 
     /**
+     * Plays the song at [index] now (picked from the queue sheet). Shuffle and repeat stay as they
+     * are; the play order carries on from there. The song already playing just keeps playing, and a
+     * paused one resumes.
+     */
+    fun playAt(index: Int) = synchronized(lock) {
+        val s = _state.value
+        when {
+            index !in s.queue.indices -> Unit
+            index == s.index && s.playing -> Unit
+            index == s.index && decoder != null -> publishLocked(s.copy(playing = true))
+            else -> playIndexLocked(index)
+        }
+    }
+
+    /**
+     * Removes the song at [index]. Removing the song now playing moves on to the next one (as Next
+     * does), or stops when there is none; a paused song's removal leaves the next one ready, paused.
+     */
+    fun removeAt(index: Int) {
+        val removed = synchronized(lock) {
+            val s = _state.value
+            val edit = QueueEdits.remove(s.queue, s.index, index, order, wrap = s.repeat != RepeatMode.OFF) ?: return
+            if (!edit.currentChanged) {
+                publishLocked(s.copy(queue = edit.queue, index = edit.index))
+            } else {
+                stopDecoderLocked()
+                resetProgress()
+                publishLocked(s.copy(queue = edit.queue, index = edit.index, playing = false))
+                if (s.playing && edit.index >= 0) playIndexLocked(edit.index)
+            }
+            s.queue[index].takeUnless { gone -> edit.queue.any { it.uri == gone.uri } }
+        }
+        removed?.let { releaseReadable(it.uri) }
+    }
+
+    /** Moves the song at [from] to [to] in the queue; the current song keeps playing and [MusicState.index] follows it. */
+    fun move(from: Int, to: Int) = synchronized(lock) {
+        val s = _state.value
+        val edit = QueueEdits.move(s.queue, s.index, from, to, order) ?: return@synchronized
+        publishLocked(s.copy(queue = edit.queue, index = edit.index))
+    }
+
+    /**
      * Adds every song in the folder [treeUri] (and its subfolders), sorted by name. Reads the
      * folder on a background thread, since a big music folder takes a while to list.
      */
@@ -234,6 +277,16 @@ class HostMusicPlayer(
     /** Asks to keep reading a picked document (or folder) after the app restarts; some pickers can't grant it. */
     private fun keepReadable(uri: Uri) {
         runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+
+    /** Lets go of a removed song's own document permission (songs from a picked folder share the folder's). */
+    private fun releaseReadable(uri: Uri) {
+        runCatching {
+            val resolver = context.contentResolver
+            if (resolver.persistedUriPermissions.any { it.uri == uri }) {
+                resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
     }
 
     // --- Decoding --------------------------------------------------------------------------

@@ -2,6 +2,7 @@ package com.riderlink.intercom.ride
 
 import com.riderlink.intercom.music.MusicLevel
 import com.riderlink.intercom.protocol.CodecId
+import com.riderlink.intercom.protocol.MusicCommand
 import com.riderlink.intercom.protocol.RosterSync
 
 /*
@@ -124,6 +125,9 @@ interface PeerLink {
 
     /** Peer side: tell the Host how loud this rider wants the group music, if it's on speaker, and if it records the ride. */
     fun sendMusicPref(level: MusicLevel, onSpeaker: Boolean, recording: Boolean = false) {}
+
+    /** Peer side: press Play/Pause, Next or Previous on the Host's group music (non-blocking). */
+    fun sendMusicCommand(command: MusicCommand) {}
     fun sendVoice(bytes: ByteArray, offset: Int, length: Int)
     fun sendControl(control: PeerControl)
     fun sayGoodbye()
@@ -154,6 +158,9 @@ interface LinkEvents {
 
     /** Host side: this rider's music level, whether its phone plays through its speaker, and whether it records the ride. */
     fun onMusicPref(link: PeerLink, level: MusicLevel, onSpeaker: Boolean, recording: Boolean = false) {}
+
+    /** Host side: this rider pressed a button on the group music (the Ride decides whether to act). */
+    fun onMusicCommand(link: PeerLink, command: MusicCommand) {}
 
     /**
      * Host side, any thread: may a *new* rider (not one reconnecting) join now? False once a
@@ -190,6 +197,21 @@ interface HostDialer {
 /** Receives voice frames from every link, on the link's receive thread. */
 fun interface VoiceReceiver {
     fun onVoice(link: PeerLink, codecId: Byte, sequence: Long, senderTimeMs: Long, bytes: ByteArray, offset: Int, length: Int)
+}
+
+/**
+ * Host side: the group music player as the Ride sees it, for riders' remote buttons, and where the
+ * Host's "riders may control music" switch is kept. Attached with [Ride.attachMusicRemote].
+ */
+interface MusicRemote {
+    /** The Host's saved switch; off until the Host turns it on. */
+    fun loadAllowed(): Boolean = false
+
+    /** Keeps the Host's switch for later rides. */
+    fun saveAllowed(allowed: Boolean) {}
+
+    /** On the Ride's scheduler: a rider's command the Host accepted (allowed and not rate-limited). */
+    fun onMusicCommand(command: MusicCommand)
 }
 
 /** The Safari peer's fixed rider id in a group roster (after the Android ids 1..9). */

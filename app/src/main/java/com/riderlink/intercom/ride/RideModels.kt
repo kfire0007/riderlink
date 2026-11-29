@@ -138,7 +138,12 @@ data class RideState(
     /** Everyone in the ride, this phone included. Built by the Host; a Peer shows the Host's copy. */
     val roster: List<RosterRider> = emptyList(),
     /** The group music playing right now, if any (the Host's, shown to everyone). */
-    val nowPlaying: String? = null
+    val nowPlaying: String? = null,
+    /**
+     * Riders may play/pause and skip the group music from their phones. Host: its own switch
+     * (kept on the phone, off by default). Peer: what the Host's Roster says (false until it says).
+     */
+    val musicControlAllowed: Boolean = false
 ) {
     val isIdle: Boolean get() = phase == RidePhase.Idle
     val anyLinked: Boolean get() = links.any { it.status == LinkStatus.LINKED }

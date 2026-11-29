@@ -185,4 +185,9 @@
     <string name="role_you">You</string>
     <string name="role_host">Host</string>
     <string name="toast_gave_up_after_link_lost">Lost the Host for 10 minutes, so the ride ended.</string>
+    <string name="music_peer_paused">Music paused</string>
+    <string name="music_peer_control_hint">The rider lets you play, pause and skip</string>
+    <string name="music_queue">Queue</string>
+    <string name="music_control_label">Let riders play, pause and skip the music</string>
+    <string name="music_add_library">From the music library</string>
 </resources>

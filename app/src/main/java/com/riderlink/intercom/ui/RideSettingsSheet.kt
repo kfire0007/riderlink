@@ -6,6 +6,9 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.riderlink.intercom.R
 import com.riderlink.intercom.audio.MicSensitivity
 import com.riderlink.intercom.databinding.SheetRideSettingsBinding
+import com.riderlink.intercom.ride.RideRole
+import com.riderlink.intercom.ride.RideState
+import android.view.View
 import com.riderlink.intercom.service.TalkControlState
 import com.riderlink.intercom.service.TalkMode
 
@@ -15,6 +18,8 @@ import com.riderlink.intercom.service.TalkMode
  */
 class RideSettingsSheet(
     private val activity: AppCompatActivity,
+    /** Host only: whether other riders may play, pause and skip the group music. */
+    private val onMusicControl: (Boolean) -> Unit,
     private val onTalkMode: (TalkMode) -> Unit,
     private val onMicSensitivity: (MicSensitivity) -> Unit,
     private val onToggleDiagnostics: () -> Unit
@@ -36,6 +41,7 @@ class RideSettingsSheet(
             if (!checked || rendering) return@addOnButtonCheckedListener
             SENSITIVITY_BUTTONS.entries.firstOrNull { it.value == id }?.key?.let(onMicSensitivity)
         }
+        binding.switchMusicControl.setOnCheckedChangeListener { _, on -> if (!rendering) onMusicControl(on) }
         binding.switchSunMode.isChecked = SunMode.isOn(activity)
         binding.switchSunMode.setOnCheckedChangeListener { _, on ->
             dialog.dismiss()
@@ -47,8 +53,13 @@ class RideSettingsSheet(
         }
     }
 
-    fun show(talk: TalkControlState) {
+    fun show(talk: TalkControlState, ride: RideState) {
         render(talk)
+        rendering = true
+        val hosting = ride.role == RideRole.HOST
+        binding.switchMusicControl.visibility = if (hosting) View.VISIBLE else View.GONE
+        binding.switchMusicControl.isChecked = ride.musicControlAllowed
+        rendering = false
         dialog.show()
     }
 

@@ -5,7 +5,7 @@ import kotlin.random.Random
 /**
  * The order songs play in, as queue indices. In order mode it is simply 0, 1, 2, …; with shuffle on
  * it is a shuffled list, so every song plays once before any repeats, and [previous] walks back
- * through what actually played. The queue itself is never reordered.
+ * through what actually played. The queue changes only through [append], [remove] and [move].
  *
  * Not thread-safe: [HostMusicPlayer] uses it under its lock.
  */
@@ -98,10 +98,52 @@ class PlayOrder(private val random: Random = Random.Default) {
         return order[0]
     }
 
+    /**
+     * Song [index] left the queue; the songs after it in the queue each move down one index. If it
+     * was the current song, the position steps back one, so [next] gives the song that followed it
+     * in play order (and [current] is briefly the one before it: move on with [next] or [rewind]).
+     */
+    fun remove(index: Int) {
+        val at = order.indexOf(index)
+        if (at < 0) return
+        order.removeAt(at)
+        if (at <= pos) pos--
+        for (i in order.indices) if (order[i] > index) order[i]--
+    }
+
+    /**
+     * The queue song at [from] moved to [to] (the others between shift over by one). The current
+     * song stays current. In order mode the order is still the queue order; in shuffle the songs
+     * keep their places in the shuffled order.
+     */
+    fun move(from: Int, to: Int) {
+        if (from !in order.indices || to !in order.indices || from == to) return
+        if (!shuffle) {
+            if (pos >= 0) pos = movedIndex(pos, from, to)
+            return
+        }
+        for (i in order.indices) order[i] = movedIndex(order[i], from, to)
+    }
+
+    /** Back to before the first song: nothing is current, and [first] or [next] starts from the top. */
+    fun rewind() {
+        pos = -1
+    }
+
     /** Steps back to the song played before; at the first song, stays on it. Null when empty. */
     fun previous(): Int? {
         if (order.isEmpty()) return null
         pos = (pos - 1).coerceAtLeast(0)
         return order[pos]
+    }
+
+    companion object {
+        /** Where queue index [i] ends up when the song at [from] moves to [to]. */
+        fun movedIndex(i: Int, from: Int, to: Int): Int = when {
+            i == from -> to
+            from < to && i in (from + 1)..to -> i - 1
+            from > to && i in to until from -> i + 1
+            else -> i
+        }
     }
 }

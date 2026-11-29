@@ -30,6 +30,7 @@ import com.riderlink.intercom.RiderLinkApp
 import com.riderlink.intercom.databinding.ActivityRideBinding
 import com.riderlink.intercom.music.MusicLevel
 import com.riderlink.intercom.music.MusicProgress
+import com.riderlink.intercom.protocol.MusicCommand
 import com.riderlink.intercom.music.MusicState
 import com.riderlink.intercom.music.RepeatMode
 import com.riderlink.intercom.oem.BatteryOptimizationHelper
@@ -120,6 +121,7 @@ class RideActivity : AppCompatActivity() {
 
         settingsSheet = RideSettingsSheet(
             this,
+            onMusicControl = { allowed -> app.ride.setMusicControlAllowed(allowed) },
             onTalkMode = { mode -> if (voice.talkControlState.value.mode != mode) voice.setTalkMode(mode) },
             onMicSensitivity = { s -> if (voice.talkControlState.value.micSensitivity != s) voice.setMicSensitivity(s) },
             onToggleDiagnostics = {
@@ -128,7 +130,7 @@ class RideActivity : AppCompatActivity() {
                 if (root.visibility == View.VISIBLE) binding.rideScroll.post { binding.rideScroll.smoothScrollTo(0, root.top) }
             }
         )
-        binding.btnRideSettings.setOnClickListener { settingsSheet.show(voice.talkControlState.value) }
+        binding.btnRideSettings.setOnClickListener { settingsSheet.show(voice.talkControlState.value, app.ride.state.value) }
 
         binding.btnSunMode.setIconResource(if (SunMode.isOn(this)) R.drawable.ic_moon else R.drawable.ic_sun)
         binding.btnSunMode.setOnClickListener { SunMode.set(this, !SunMode.isOn(this)) }
@@ -187,6 +189,7 @@ class RideActivity : AppCompatActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             settingsSheet.dismiss()
             inviteSheet?.dismiss()
+            if (queueSheet.isShowing) queueSheet.dismiss()
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
@@ -281,21 +284,42 @@ class RideActivity : AppCompatActivity() {
         }
     }
 
-    private fun setUpMusicCard() {
-        binding.btnMusicAdd.setOnClickListener {
-            AlertDialog.Builder(this)
-                .setTitle(R.string.music_add)
-                .setItems(arrayOf(getString(R.string.music_add_songs), getString(R.string.music_add_folder))) { _, which ->
-                    runCatching { if (which == 0) pickMusic.launch(arrayOf("audio/*")) else pickMusicFolder.launch(null) }
+    /** The Host's queue: every song, tap to play, remove, reorder (made on first use). */
+    private val queueSheet by lazy { MusicQueueSheet(this, app.music) { showAddMusic() } }
+
+    /** Android's music library: albums, artists, playlists, songs. */
+    private val librarySheet by lazy { MusicLibrarySheet(this) { uris, _ -> app.music.add(uris) } }
+
+    private fun showAddMusic() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.music_add)
+            .setItems(
+                arrayOf(getString(R.string.music_add_library), getString(R.string.music_add_songs), getString(R.string.music_add_folder))
+            ) { _, which ->
+                when (which) {
+                    0 -> librarySheet.show()
+                    else -> runCatching { if (which == 1) pickMusic.launch(arrayOf("audio/*")) else pickMusicFolder.launch(null) }
                         .onFailure { Toast.makeText(this, R.string.music_pick_failed, Toast.LENGTH_LONG).show() }
                 }
-                .show()
+            }
+            .show()
+    }
+
+    private fun setUpMusicCard() {
+        binding.btnMusicAdd.setOnClickListener { showAddMusic() }
+        binding.btnMusicQueue.setOnClickListener { queueSheet.show() }
+        binding.txtNowPlaying.setOnClickListener {
+            if (app.ride.state.value.role == RideRole.HOST && app.music.state.value.queue.isNotEmpty()) queueSheet.show()
         }
-        binding.btnMusicPlay.setOnClickListener { app.music.togglePlay() }
+        // The Host plays its own player; another rider asks the Host, when the Host allows it.
+        fun transport(command: MusicCommand, onHost: () -> Unit) {
+            if (app.ride.state.value.role == RideRole.HOST) onHost() else app.ride.sendMusicCommand(command)
+        }
+        binding.btnMusicPlay.setOnClickListener { transport(MusicCommand.PLAY_PAUSE) { app.music.togglePlay() } }
+        binding.btnMusicNext.setOnClickListener { transport(MusicCommand.NEXT) { app.music.next() } }
+        binding.btnMusicPrevious.setOnClickListener { transport(MusicCommand.PREVIOUS) { app.music.previous() } }
         binding.btnMusicShuffle.setOnClickListener { app.music.toggleShuffle() }
         binding.btnMusicRepeat.setOnClickListener { app.music.cycleRepeat() }
-        binding.btnMusicNext.setOnClickListener { app.music.next() }
-        binding.btnMusicPrevious.setOnClickListener { app.music.previous() }
         binding.toggleMusicLevel.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
             val level = LEVEL_BUTTONS.entries.firstOrNull { it.value == checkedId }?.key ?: return@addOnButtonCheckedListener
@@ -626,20 +650,29 @@ class RideActivity : AppCompatActivity() {
      */
     private fun renderMusic(ride: RideState, player: MusicState, level: MusicLevel, progress: MusicProgress) {
         val hosting = ride.role == RideRole.HOST
-        val show = !ride.isIdle && (hosting || ride.nowPlaying != null)
+        // Another rider sees the card while the Host plays, or all ride when the Host lets riders control it.
+        val riderControls = !hosting && ride.musicControlAllowed
+        val show = !ride.isIdle && (hosting || ride.nowPlaying != null || riderControls)
         binding.panelMusic.visibility = if (show) View.VISIBLE else View.GONE
         if (!show) return
 
         val track = player.current
         val hostControls = if (hosting) View.VISIBLE else View.GONE
-        binding.rowMusicTransport.visibility = hostControls
+        binding.rowMusicTransport.visibility = if (hosting || riderControls) View.VISIBLE else View.GONE
+        binding.btnMusicShuffle.visibility = if (hosting) View.VISIBLE else View.INVISIBLE
+        binding.btnMusicRepeat.visibility = if (hosting) View.VISIBLE else View.INVISIBLE
         binding.btnMusicAdd.visibility = hostControls
+        binding.btnMusicQueue.visibility = hostControls
         binding.rowMusicProgress.visibility = if (hosting && track != null) View.VISIBLE else View.GONE
 
         if (!hosting) {
-            binding.txtNowPlaying.text = ride.nowPlaying
+            val playing = ride.nowPlaying != null
+            binding.txtNowPlaying.text = ride.nowPlaying ?: getString(R.string.music_peer_paused)
             binding.txtMusicMeta.visibility = View.VISIBLE
-            binding.txtMusicMeta.setText(R.string.music_peer_hint)
+            binding.txtMusicMeta.setText(if (riderControls) R.string.music_peer_control_hint else R.string.music_peer_hint)
+            binding.btnMusicPlay.setIconResource(if (playing) R.drawable.ic_music_pause else R.drawable.ic_music_play)
+            binding.btnMusicPlay.contentDescription = getString(if (playing) R.string.music_pause else R.string.music_play)
+            listOf(binding.btnMusicPlay, binding.btnMusicNext, binding.btnMusicPrevious).forEach { it.isEnabled = true }
         } else if (track == null) {
             binding.txtNowPlaying.setText(R.string.music_empty_host)
             binding.txtMusicMeta.visibility = View.GONE

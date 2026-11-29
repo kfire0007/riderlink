@@ -136,6 +136,16 @@ class RideVoice(
         scope.launch { ride.state.collect { onRideState(it) } }
         scope.launch { ride.musicLevel.collect { engine.hostMusicLevel = it } }
         scope.launch { music.state.collect { ride.setNowPlaying(it.nowPlaying) } }
+        // Riders' music buttons, when the Host allows them (switch kept in the profile).
+        ride.attachMusicRemote(object : com.riderlink.intercom.ride.MusicRemote {
+            override fun loadAllowed() = profile.musicControlAllowed
+            override fun saveAllowed(allowed: Boolean) { profile.musicControlAllowed = allowed }
+            override fun onMusicCommand(command: com.riderlink.intercom.protocol.MusicCommand) = when (command) {
+                com.riderlink.intercom.protocol.MusicCommand.PLAY_PAUSE -> music.togglePlay()
+                com.riderlink.intercom.protocol.MusicCommand.NEXT -> music.next()
+                com.riderlink.intercom.protocol.MusicCommand.PREVIOUS -> music.previous()
+            }
+        })
         // The mic follows the headset: the engine records from the headset's own mic and reports
         // back which mic Android really used, for the ride screen.
         // [DEBUG-net] Also written to files/net-health.log: some phones (vivo) drop an app's logcat lines.

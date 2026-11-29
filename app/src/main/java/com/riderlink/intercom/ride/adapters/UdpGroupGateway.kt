@@ -8,6 +8,7 @@ import com.riderlink.intercom.protocol.CodecId
 import com.riderlink.intercom.protocol.ControlCode
 import com.riderlink.intercom.protocol.JoinAck
 import com.riderlink.intercom.protocol.JoinRequest
+import com.riderlink.intercom.protocol.MusicCommand
 import com.riderlink.intercom.protocol.MusicPref
 import com.riderlink.intercom.protocol.PacketCodec
 import com.riderlink.intercom.protocol.PacketHeader
@@ -268,6 +269,10 @@ class UdpGroupGateway(
                         ControlCode.MUSIC_PREF ->
                             MusicPref.decode(rxBuffer, PacketHeader.HEADER_SIZE + 1, payloadLen - 1)?.let { pref ->
                                 events.onMusicPref(member, MusicLevel.fromWire(pref.muted, pref.volume), pref.onSpeaker, pref.recording)
+                            }
+                        ControlCode.MUSIC_CMD ->
+                            MusicCommand.decode(rxBuffer, PacketHeader.HEADER_SIZE + 1, payloadLen - 1)?.let { command ->
+                                events.onMusicCommand(member, command)
                             }
                     }
                 }

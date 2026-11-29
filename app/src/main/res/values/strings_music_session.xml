@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lock-screen and notification controls for the Host's group music (service/MusicMediaSession). -->
+<resources>
+    <string name="music_session_channel_name">Group music</string>
+    <string name="music_session_channel_desc">Play, pause and skip the group music from the lock screen while you host a ride</string>
+    <string name="music_session_label">Group music</string>
+    <string name="music_session_song_of">Song %1$d of %2$d</string>
+    <plurals name="music_session_song_count">
+        <item quantity="one">%1$d song in the queue</item>
+        <item quantity="other">%1$d songs in the queue</item>
+    </plurals>
+    <string name="music_session_action_play">Play</string>
+    <string name="music_session_action_pause">Pause</string>
+    <string name="music_session_action_previous">Previous song</string>
+    <string name="music_session_action_next">Next song</string>
+</resources>

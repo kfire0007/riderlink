@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Music library sheet (MusicLibrarySheet): the Host adds group music from the Android music library -->
+    <string name="library_title">Music library</string>
+    <string name="library_tab_albums">Albums</string>
+    <string name="library_tab_artists">Artists</string>
+    <string name="library_tab_playlists">Playlists</string>
+    <string name="library_tab_songs">Songs</string>
+    <string name="library_search_hint">Search</string>
+    <string name="library_back">Back</string>
+    <string name="library_done">Done</string>
+    <string name="library_add_all">Add all (%1$d)</string>
+    <string name="library_add_song">Add %1$s</string>
+    <string name="library_loading">Loading your music</string>
+    <string name="library_label_all_songs">All songs</string>
+    <string name="library_label_search">Songs matching %1$s</string>
+    <string name="library_row_detail">%1$s · %2$s</string>
+
+    <string name="library_empty_albums">No albums on this phone yet.</string>
+    <string name="library_empty_artists">No artists on this phone yet.</string>
+    <string name="library_empty_playlists">No playlists on this phone yet. Make one in your music app, or add albums and songs here.</string>
+    <string name="library_empty_songs">No music on this phone yet. Copy some songs onto it, or pick files with Add songs.</string>
+    <string name="library_empty_search">Nothing matches that search.</string>
+
+    <string name="library_permission_title">Let RiderLink see your music</string>
+    <string name="library_permission_body">To list your albums, artists and playlists, RiderLink needs permission to read music on this phone. The songs only play into your ride; nothing is uploaded.</string>
+    <string name="library_permission_denied">Music access is turned off. Open app settings, tap Permissions, and allow Music and audio (or Files and media).</string>
+    <string name="library_permission_allow">Allow access</string>
+    <string name="library_permission_settings">Open app settings</string>
+
+    <string name="library_unknown_title">Untitled song</string>
+    <string name="library_unknown_artist">Unknown artist</string>
+    <string name="library_unknown_album">Unknown album</string>
+    <string name="library_various_artists">Various artists</string>
+    <string name="library_untitled_playlist">Untitled playlist</string>
+
+    <plurals name="library_album_count">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d albums</item>
+    </plurals>
+    <plurals name="library_song_count">
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
+    </plurals>
+    <plurals name="library_added">
+        <item quantity="one">Added %1$d song</item>
+        <item quantity="other">Added %1$d songs</item>
+    </plurals>
+</resources>

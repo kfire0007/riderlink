@@ -106,10 +106,20 @@
     </com.google.android.material.button.MaterialButtonToggleGroup>
 
     <com.google.android.material.materialswitch.MaterialSwitch
-        android:id="@+id/switchSunMode"
+        android:id="@+id/switchMusicControl"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="18dp"
+        android:minHeight="56dp"
+        android:text="@string/music_control_label"
+        android:textAppearance="@style/TextAppearance.RiderLink.Body"
+        android:visibility="gone" />
+
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/switchSunMode"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
         android:minHeight="56dp"
         android:text="@string/sun_mode_label"
         android:textAppearance="@style/TextAppearance.RiderLink.Body" />

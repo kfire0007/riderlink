@@ -18,6 +18,7 @@ import com.riderlink.intercom.ride.adapters.SafariPeerGateway
 import com.riderlink.intercom.ride.adapters.UdpHostDialer
 import com.riderlink.intercom.ride.adapters.UdpGroupGateway
 import com.riderlink.intercom.service.IntercomForegroundService
+import com.riderlink.intercom.service.MusicMediaSession
 import com.riderlink.intercom.service.SessionLockManager
 import com.riderlink.intercom.voice.RideVoice
 import kotlinx.coroutines.CoroutineScope
@@ -78,6 +79,7 @@ class RiderLinkApp : Application() {
         music = HostMusicPlayer(this, log = { AppLog.w(it) }) // into files/app.log: vivo hides logcat
         voice = RideVoice(this, ride, music, profile, appScope)
         locks = SessionLockManager(this)
+        MusicMediaSession(this, ride.state, music, appScope).start() // lock-screen controls for the Host's music
         loadSpeechModel()
         keepForegroundWhileRiding()
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) logOpusCost()
