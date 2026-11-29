@@ -229,6 +229,8 @@ class PairActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         qrRenderJob?.cancel()
+        com.riderlink.intercom.AppLog.i("PairActivity@${System.identityHashCode(this)} destroyed: finishing=$isFinishing " +
+            "toRide=$navigatedToRide endedByUser=$rideEndedByUser role=$role")
         if (!navigatedToRide && isFinishing && !rideEndedByUser) {
             ride.end()
         }

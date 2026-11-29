@@ -50,6 +50,7 @@ class RiderLinkApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AppLog.init(this)
         profile = RiderProfile(this)
         val io = Executors.newSingleThreadExecutor { r ->
             Thread(r, "RiderLink-Ride-IO").apply { isDaemon = true }
@@ -59,7 +60,7 @@ class RiderLinkApp : Application() {
             hotspotFormer = AndroidHotspotFormer(this, appScope),
             wifiJoiner = AndroidWifiJoiner(this),
             sharedWifi = AndroidSharedWifi(this),
-            androidGateway = UdpGroupGateway(io, log = { Log.i(TAG, it) }),
+            androidGateway = UdpGroupGateway(io, log = { AppLog.i(it) }),
             safariGateway = SafariPeerGateway(
                 openKeystore = { resources.openRawResource(R.raw.riderlink_local) },
                 keystorePassword = "riderlink",
@@ -71,7 +72,7 @@ class RiderLinkApp : Application() {
                 voice.onVoice(link, codecId, sequence, senderTimeMs, bytes, offset, length)
             },
             hostRiderName = { profile.displayName },
-            log = { Log.i(TAG, it) }
+            log = { AppLog.i(it) }
         )
         music = HostMusicPlayer(this, log = { Log.w(TAG, it) })
         voice = RideVoice(this, ride, music, profile, appScope)

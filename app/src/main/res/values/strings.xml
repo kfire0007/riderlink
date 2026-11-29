@@ -35,7 +35,7 @@
     <string name="join_connecting_wifi">Connecting to rider\'s Wi-Fi…</string>
     <string name="join_retrying_wifi">Retrying Wi-Fi link…</string>
     <string name="join_connecting_udp">Opening voice link…</string>
-    <string name="join_wifi_fallback_title">If the Wi-Fi popup keeps loading:</string>
+    <string name="join_wifi_fallback_title">If the Wi-Fi popup keeps loading or says \"No devices found\": turn Wi-Fi off and on and scan again, or join by hand:</string>
     <string name="join_copy_open_wifi">Copy password &amp; open Wi-Fi</string>
     <string name="join_connect_on_wifi">I connected on Wi-Fi, start voice</string>
     <string name="manual_ip_hint">Host IP (e.g. 192.168.43.1)</string>

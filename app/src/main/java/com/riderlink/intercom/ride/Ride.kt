@@ -95,15 +95,38 @@ class Ride(
     // --- Commands --------------------------------------------------------------------------
 
     /** Hosts on [kind]. Does nothing if already hosting on [kind]; retries if that ride failed. */
-    fun host(kind: NetworkKind) = scheduler.post { onHost(kind) }
+    fun host(kind: NetworkKind) {
+        val from = caller()
+        scheduler.post {
+            log("host($kind) from $from, now ${_state.value.role} ${_state.value.networkKind} ${_state.value.phase}")
+            onHost(kind)
+        }
+    }
 
-    fun join(invitation: PairingInvitation, via: JoinVia) =
-        scheduler.post { submit(Command.Join(invitation, via)) }
+    fun join(invitation: PairingInvitation, via: JoinVia) {
+        val from = caller()
+        scheduler.post {
+            log("join($via) from $from, now ${_state.value.role} ${_state.value.phase}")
+            submit(Command.Join(invitation, via))
+        }
+    }
 
     /** Repeats the command behind a Failed or Network lost ride. Does nothing otherwise. */
     fun retry() = scheduler.post { onRetry() }
 
-    fun end() = scheduler.post { onEnd() }
+    fun end() {
+        val from = caller()
+        scheduler.post {
+            log("end() from $from, now ${_state.value.role} ${_state.value.phase}")
+            onEnd()
+        }
+    }
+
+    /** Who asked, for the log: the first stack frame outside this class (ride ends were silent). */
+    private fun caller(): String =
+        Throwable().stackTrace.firstOrNull { !it.className.startsWith(Ride::class.java.name) }
+            ?.let { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" } ?: "unknown"
+
 
     /** Tells every link (and every link that arrives later) whether this phone is on a call. */
     fun setOnCall(onCall: Boolean) = scheduler.post { onSetOnCall(onCall) }
@@ -196,6 +219,7 @@ class Ride(
             RidePhase.Idle -> start(command)
             RidePhase.Ending -> queuedCommand = command
             else -> {
+                log("Ending the current ride (${_state.value.phase}) to start ${command::class.simpleName}")
                 queuedCommand = command
                 beginEnding(RideOutcome.EndedByYou)
             }
@@ -335,6 +359,7 @@ class Ride(
     }
 
     private fun finishIdle(outcome: RideOutcome) {
+        log("Ride over: $outcome")
         releaseAll()
         currentCommand = null
         _state.value = RideState(lastOutcome = outcome)
