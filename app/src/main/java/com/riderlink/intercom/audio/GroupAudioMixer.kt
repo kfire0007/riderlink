@@ -30,10 +30,14 @@ class GroupAudioMixer<K : Any>(
 ) {
     private val buffers = ConcurrentHashMap<K, JitterBuffer>()
 
+    // The Host's own mic (spec 8.1, ticket 10): a plain queue of up to [MIC_QUEUE_FRAMES] frames, so a
+    // mic that hands frames over in pairs (2 every 40 ms) loses none. Each frame keeps its own
+    // "ducks music" flag. Full: the oldest is dropped. Only [reset] empties it.
     private val micLock = Any()
-    private val pendingMic = ShortArray(frameSamples)
-    private var pendingMicFresh = false
-    private var pendingMicDucks = true
+    private val micQueue = Array(MIC_QUEUE_FRAMES) { ShortArray(frameSamples) }
+    private val micQueueDucks = BooleanArray(MIC_QUEUE_FRAMES)
+    private var micHead = 0
+    private var micCount = 0
 
     // Playback-thread scratch.
     private val mic = ShortArray(frameSamples)
@@ -52,7 +56,7 @@ class GroupAudioMixer<K : Any>(
     @Volatile
     private var hostLastTalkTick = Long.MIN_VALUE / 2
 
-    // [DEBUG-net] Host mic frames replaced before a tick took them, and 1-3 tick holes inside speech.
+    // [DEBUG-net] Host mic frames dropped because the queue was full, and 1-3 tick holes inside speech.
     @Volatile var debugMicOverwritten = 0L
         private set
     @Volatile var debugMicMissed = 0L
@@ -73,25 +77,31 @@ class GroupAudioMixer<K : Any>(
     }
 
     /**
-     * The Host's latest mic frame, or null when the Host isn't speaking (muted, not speech, or PTT
-     * up). [ducksMusic] is false while the Host plays through its speaker (docs/adr/0004).
+     * One frame of the Host's mic while it speaks, queued for the next tick; null when the Host isn't
+     * speaking (muted, not speech, PTT up), which adds nothing and leaves queued frames to play, so
+     * a talkspurt's last frames aren't lost. [ducksMusic] is false while the Host plays through its
+     * speaker (docs/adr/0004).
      */
     fun submitHostMic(pcm: ShortArray?, sampleCount: Int = frameSamples, ducksMusic: Boolean = true) {
+        if (pcm == null) return
         synchronized(micLock) {
-            if (pcm == null) {
-                pendingMicFresh = false
-            } else {
-                if (pendingMicFresh) debugMicOverwritten++ // [DEBUG-net]
-                System.arraycopy(pcm, 0, pendingMic, 0, minOf(sampleCount, frameSamples))
-                pendingMicFresh = true
-                pendingMicDucks = ducksMusic
+            if (micCount == MIC_QUEUE_FRAMES) {
+                micHead = (micHead + 1) % MIC_QUEUE_FRAMES // full: drop the oldest
+                micCount--
+                debugMicOverwritten++ // [DEBUG-net]
             }
+            val slot = (micHead + micCount) % MIC_QUEUE_FRAMES
+            val n = minOf(sampleCount, frameSamples)
+            System.arraycopy(pcm, 0, micQueue[slot], 0, n)
+            if (n < frameSamples) micQueue[slot].fill(0, n, frameSamples)
+            micQueueDucks[slot] = ducksMusic
+            micCount++
         }
     }
 
     fun reset() {
         buffers.values.forEach { it.reset() }
-        synchronized(micLock) { pendingMicFresh = false }
+        synchronized(micLock) { micHead = 0; micCount = 0 }
     }
 
     /**
@@ -114,10 +124,11 @@ class GroupAudioMixer<K : Any>(
 
         var micDucks = false
         val micTalking = synchronized(micLock) {
-            if (pendingMicFresh) {
-                System.arraycopy(pendingMic, 0, mic, 0, frameSamples)
-                pendingMicFresh = false
-                micDucks = pendingMicDucks
+            if (micCount > 0) {
+                System.arraycopy(micQueue[micHead], 0, mic, 0, frameSamples)
+                micDucks = micQueueDucks[micHead]
+                micHead = (micHead + 1) % MIC_QUEUE_FRAMES
+                micCount--
                 true
             } else {
                 false
@@ -223,6 +234,9 @@ class GroupAudioMixer<K : Any>(
     companion object {
         /** [tick]'s shareKey for a talker's own mix-minus; any other key is shared by every rider with it. */
         const val OWN_MIX = -1
+
+        /** The Host's mic queue: up to 4 frames (80 ms); in practice at most one extra frame of delay. */
+        const val MIC_QUEUE_FRAMES = 4
 
         /** Songs are mastered loud; keep music under the voices even at FULL (then ducked further). */
         const val MUSIC_BASE_GAIN = 0.35f

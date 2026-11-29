@@ -71,6 +71,54 @@ class GroupAudioMixerTest {
         assertEquals(0, sends)
     }
 
+    /** Runs [ticks] mix ticks and returns the Host-mic value each rider "ben" heard (0 when none). */
+    private fun hostMicHeard(ticks: Int, feed: (tick: Int) -> Unit): List<Int> = List(ticks) { t ->
+        feed(t)
+        var heard = 0
+        mixer.tick(listOf("ben"), hostOut) { r, pcm, _ -> if (r == "ben") heard = pcm[0].toInt() }
+        heard
+    }
+
+    @Test
+    fun aHostMicThatHandsFramesOverInPairs_losesNone() {
+        // Two frames every 40 ms (the vivo with the Q7), numbered 1, 2, 3, ...; ticks every 20 ms.
+        var next = 1
+        val heard = hostMicHeard(20) { t ->
+            if (t % 2 == 0 && next < 20) repeat(2) { mixer.submitHostMic(ShortArray(n) { next.toShort() }); next++ }
+        }.filter { it != 0 }
+        assertEquals((1 until next).toList(), heard)
+        assertEquals(0L, mixer.debugMicOverwritten)
+    }
+
+    @Test
+    fun aSteadyHostMic_playsEveryFrameOnTime() {
+        var next = 1
+        val heard = hostMicHeard(10) { mixer.submitHostMic(ShortArray(n) { next.toShort() }); next++ }
+        assertEquals((1..10).toList(), heard)
+    }
+
+    @Test
+    fun notSpeaking_leavesQueuedFramesToPlay() {
+        mixer.submitHostMic(ShortArray(n) { 1 })
+        mixer.submitHostMic(ShortArray(n) { 2 })
+        mixer.submitHostMic(null) // the detector says the talkspurt is over
+        assertEquals(listOf(1, 2, 0), hostMicHeard(3) {})
+    }
+
+    @Test
+    fun aFullMicQueue_dropsTheOldestFrame() {
+        for (v in 1..(GroupAudioMixer.MIC_QUEUE_FRAMES + 2)) mixer.submitHostMic(ShortArray(n) { v.toShort() })
+        assertEquals(2L, mixer.debugMicOverwritten)
+        assertEquals(listOf(3, 4, 5, 6, 0), hostMicHeard(5) {})
+    }
+
+    @Test
+    fun resetEmptiesTheMicQueue() {
+        mixer.submitHostMic(ShortArray(n) { 9 })
+        mixer.reset()
+        assertEquals(listOf(0), hostMicHeard(1) {})
+    }
+
     @Test
     fun aMicFrameIsUsedOnce() {
         mixer.submitHostMic(ShortArray(n) { 700 })

@@ -97,7 +97,7 @@ class NetHealthProbe(private val log: (String) -> Unit) {
             if (Build.VERSION.SDK_INT >= 24) sb.append(" trackBuf ").append(track.bufferSizeInFrames)
             sb.append(" out ").append(track.routedDevice?.type)
         }
-        sb.append(" | hostMic overwritten +").append(micOverwritten - previousMicOverwritten)
+        sb.append(" | hostMic dropped +").append(micOverwritten - previousMicOverwritten)
             .append(" missed +").append(micMissed - previousMicMissed)
         previousMicOverwritten = micOverwritten
         previousMicMissed = micMissed
