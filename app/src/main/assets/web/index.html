@@ -170,6 +170,100 @@
 (() => {
   const TARGET_RATE = 16000;
   const FRAME_SAMPLES = 320;
+
+  // @testable-start (pure; loaded by app/src/test/web/page-logic.test.js)
+  // The player's timing (spec section 4, ticket 09), for the Host's PCM over the socket: TCP loses
+  // nothing, so a missing frame is only ever late. Each Talkspurt first fills to a target: the worst
+  // arrival spread of the last 10 s plus a frame, within 40-180 ms. A frame that comes late inside
+  // a talkspurt plays as soon as it can (the delay grows); a gap of more than 5 frames ends the
+  // talkspurt, and the next one starts at the current target (that is where the delay shrinks).
+  // More than 180 ms queued: the old backlog is cut and the newest audio kept.
+  function makePlayerClock() {
+    const FRAME = 0.02, MIN = 0.04, MAX = 0.18, HOLD_FRAMES = 5, WINDOW_S = 10;
+    let next = 0;
+    let spurtStart = -1;
+    let spurtFrames = 0;
+    let target = MIN;
+    const win = [];
+    const stats = { frames: 0, spurts: 0, late: 0, cut: 0 };
+    function computeTarget(now) {
+      while (win.length && now - win[0][0] > WINDOW_S) win.shift();
+      if (!win.length) return MIN;
+      let lo = Infinity, hi = -Infinity;
+      for (const [, d] of win) { if (d < lo) lo = d; if (d > hi) hi = d; }
+      const frames = Math.ceil((hi - lo) / FRAME - 1e-9);
+      return Math.min(MAX, Math.max(MIN, (frames + 1) * FRAME));
+    }
+    /**
+     * A frame arrived at [now] (audio clock, seconds). Returns { at, cut }: when to start it, and
+     * whether everything already scheduled after now must be stopped first (backlog over the max).
+     */
+    function schedule(now) {
+      stats.frames++;
+      let cut = false;
+      const behind = now - next;
+      if (spurtStart < 0 || behind > HOLD_FRAMES * FRAME) {
+        target = computeTarget(now);
+        spurtStart = now;
+        spurtFrames = 0;
+        stats.spurts++;
+        next = now + target;
+      } else if (behind > 0) {
+        stats.late++;
+        next = now + FRAME;
+      } else if (next - now > MAX) {
+        stats.cut++;
+        cut = true;
+        target = computeTarget(now);
+        spurtStart = now;
+        spurtFrames = 0;
+        next = now + target;
+      }
+      win.push([now, now - (spurtStart + spurtFrames * FRAME)]);
+      spurtFrames++;
+      const at = next;
+      next += FRAME;
+      return { at, cut };
+    }
+    function reset() { next = 0; spurtStart = -1; spurtFrames = 0; }
+    return { schedule, reset, stats, get target() { return target; } };
+  }
+
+  // RiderLink's own level on what the page sends (spec section 2), the same rules as the app's
+  // VoiceLevel.kt: speech brought to about -18 dBFS, down fast, up 3 dB a second, at most +20 dB,
+  // frozen while not speaking; then a soft limiter so nothing added can clip.
+  function makeVoiceLevel() {
+    const TARGET = -18, MAX_BOOST = 20, MAX_CUT = 20, DOWN = 1.5, UP = 0.06, QUIET = -60;
+    const KNEE = 24000, HEADROOM = 32767 - KNEE;
+    let gainDb = 0, lastLinear = 1;
+    function limit(v) {
+      const m = Math.abs(v);
+      if (m <= KNEE) return v;
+      const squeezed = KNEE + HEADROOM * (1 - Math.exp(-(m - KNEE) / HEADROOM));
+      return v < 0 ? -Math.min(32767, squeezed) : Math.min(32767, squeezed);
+    }
+    function process(pcm, speaking) {
+      const n = pcm.length;
+      if (speaking) {
+        let sum = 0;
+        for (let i = 0; i < n; i++) sum += pcm[i] * pcm[i];
+        const rmsDb = 10 * Math.log10(sum / n / (32768 * 32768) + 1e-12);
+        if (rmsDb >= QUIET) {
+          const wanted = Math.min(MAX_BOOST, Math.max(-MAX_CUT, TARGET - rmsDb));
+          gainDb = wanted < gainDb ? Math.max(wanted, gainDb - DOWN) : Math.min(wanted, gainDb + UP);
+        }
+      }
+      const targetLinear = Math.pow(10, gainDb / 20), start = lastLinear;
+      for (let i = 0; i < n; i++) {
+        const g = start + (targetLinear - start) * (i + 1) / n;
+        pcm[i] = Math.round(limit(pcm[i] * g));
+      }
+      lastLinear = targetLinear;
+    }
+    function reset() { gainDb = 0; lastLinear = 1; }
+    return { process, reset, get gainDb() { return gainDb; } };
+  }
+  // @testable-end
   const joinView = document.getElementById('joinView');
   const rideView = document.getElementById('rideView');
   const tokenInput = document.getElementById('tokenInput');
@@ -232,6 +326,7 @@
   let connectFailures = 0;
   let watchdog = null;
   let lastWatchTick = 0;
+  let watchTicks = 0;
   let wakeLockDenied = false;
   let micPaused = false;
   let peerOnCall = false;
@@ -251,6 +346,7 @@
     lastSample = 0;
     frameFill = 0;
     nextPlayTime = 0;
+    player.reset();
   }
 
   function cleanupSession() {
@@ -514,6 +610,7 @@
         try { await rebuildAudio(!micEnded); } catch (e) { life('rebuild failed: ' + (e && e.message)); }
       }
       nextPlayTime = 0;
+      player.reset();
       speechNeedsReset = true;
     } finally {
       resuming = false;
@@ -548,6 +645,11 @@
       // Timers freeze while the page is hidden: a long gap means it was, so resume.
       if (now - lastWatchTick > 3000 && document.visibilityState === 'visible') resumeAll('timer gap ' + (now - lastWatchTick) + ' ms');
       lastWatchTick = now;
+      if (++watchTicks % 10 === 0) {
+        const st = player.stats;
+        life('player target ' + Math.round(player.target * 1000) + ' ms, frames ' + st.frames + ', talkspurts ' + st.spurts +
+          ', late ' + st.late + ', cut ' + st.cut + '; send gain ' + level.gainDb.toFixed(1) + ' dB');
+      }
     }, 1000);
   }
 
@@ -580,6 +682,9 @@
     resumeAll('tap');
   });
 
+  const player = makePlayerClock();
+  const scheduled = []; // { src, at }, oldest first
+
   function playPcmFrame(arrayBuf) {
     if (!audioCtx || arrayBuf.byteLength < 640) return;
     const view = new DataView(arrayBuf);
@@ -589,14 +694,18 @@
       ch[i] = view.getInt16(i * 2, true) / 32768.0;
     }
     const now = audioCtx.currentTime;
-    if (nextPlayTime < now || nextPlayTime > now + 0.16) {
-      nextPlayTime = now + 0.05;
+    while (scheduled.length && scheduled[0].at + 0.02 < now) scheduled.shift();
+    const { at, cut } = player.schedule(now);
+    if (cut) {
+      // More than 180 ms queued: drop the old backlog, keep the newest audio.
+      for (const s of scheduled) { try { if (s.at > now) s.src.stop(); } catch (_) {} }
+      scheduled.length = 0;
     }
     const src = audioCtx.createBufferSource();
     src.buffer = audioBuf;
     src.connect(audioCtx.destination);
-    src.start(nextPlayTime);
-    nextPlayTime += 0.02;
+    src.start(at);
+    scheduled.push({ src, at });
   }
 
   // Speech detector (docs/adr/0004): the same rules and numbers as the app's SpeechDetector.kt,
@@ -733,6 +842,7 @@
   }
 
   const speech = makeSpeechDetector(FRAME_SAMPLES, TARGET_RATE);
+  const level = makeVoiceLevel();
   const speechPcm = new Int16Array(FRAME_SAMPLES);
   let speechNeedsReset = true;
 
@@ -772,7 +882,9 @@
       framePcm[frameFill++] = clamped < 0 ? (clamped * 0x8000) | 0 : (clamped * 0x7FFF) | 0;
       if (frameFill === FRAME_SAMPLES) {
         // Push-to-talk held: everything counts. Hands-free: only what the detector calls speech.
-        if (speech.process(framePcm, speechPcm, mode === 'ptt')) ws.send(speechPcm.buffer.slice(0));
+        const isSpeech = speech.process(framePcm, speechPcm, mode === 'ptt');
+        level.process(speechPcm, isSpeech); // a steady level, never clipped
+        if (isSpeech) ws.send(speechPcm.buffer.slice(0));
         frameFill = 0;
       }
       pos += ratio;
