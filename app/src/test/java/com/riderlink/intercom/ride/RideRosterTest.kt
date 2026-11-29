@@ -40,6 +40,21 @@ class RideRosterTest {
     // --- Host ------------------------------------------------------------------------------
 
     @Test
+    fun aRecordingRiderAndARecordingHostAreMarkedInTheRosterForEveryone() {
+        val (ana, ben) = hostWith(1 to "Ana", 2 to "Ben")
+        android.musicPref(ana, com.riderlink.intercom.music.MusicLevel.LOW, recording = true); drain()
+        assertEquals(listOf(false, true, false), state.roster.map { it.recording })
+        assertTrue(ben.rostersSent.last().entries.first { it.name == "Ana" }.has(RosterEntry.RECORDING))
+
+        ride.setRecording(true); drain()
+        assertTrue(state.roster.first().recording)
+        assertTrue(ben.rostersSent.last().entries.first().has(RosterEntry.RECORDING))
+
+        android.musicPref(ana, com.riderlink.intercom.music.MusicLevel.LOW, recording = false); drain()
+        assertEquals(listOf(true, false, false), state.roster.map { it.recording })
+    }
+
+    @Test
     fun theHostsRosterListsItselfAndEveryRiderByName() {
         val (ana, ben) = hostWith(1 to "Ana", 2 to "Ben")
 

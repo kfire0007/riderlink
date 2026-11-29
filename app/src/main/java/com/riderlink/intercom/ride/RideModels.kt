@@ -104,7 +104,9 @@ data class RosterRider(
     val reconnecting: Boolean = false,
     val speaking: Boolean = false,
     val onCall: Boolean = false,
-    val hostMuted: Boolean = false
+    val hostMuted: Boolean = false,
+    /** This rider's phone is recording the ride (ride logger). */
+    val recording: Boolean = false
 )
 
 data class RideState(

@@ -130,6 +130,7 @@ class RideActivity : AppCompatActivity() {
         }
 
         setUpMusicCard()
+        setUpRideLogger()
 
         binding.btnEndRide.setOnClickListener {
             app.ride.end()
@@ -137,6 +138,31 @@ class RideActivity : AppCompatActivity() {
         }
 
         observeRide()
+    }
+
+    /** The ride logger (ticket 21): the badge and Mark button, and the Diagnostics switch and share. */
+    private fun setUpRideLogger() {
+        val recording = app.voice.recording
+        binding.btnMarkRide.setOnClickListener {
+            app.voice.markRide("screen")
+            Toast.makeText(this, R.string.mark_ride_done, Toast.LENGTH_SHORT).show()
+        }
+        val switch = binding.diagnosticsDrawer.switchRideRecorder
+        if (recording.debugBuild) {
+            switch.isChecked = true
+            switch.isEnabled = false
+            switch.setText(R.string.ride_recorder_debug_on)
+        } else {
+            switch.isChecked = recording.enabled
+            // Takes effect from the next ride.
+            switch.setOnCheckedChangeListener { _, on -> recording.enabled = on }
+        }
+        binding.diagnosticsDrawer.btnShareRideLog.setOnClickListener { RideLogShare.share(this, recording) }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                recording.recording.collect { on -> binding.rowRecording.visibility = if (on) View.VISIBLE else View.GONE }
+            }
+        }
     }
 
     private fun setUpMusicCard() {
@@ -358,6 +384,7 @@ class RideActivity : AppCompatActivity() {
                 if (rider.reconnecting) add(getString(R.string.roster_reconnecting))
                 if (rider.onCall) add(getString(R.string.roster_on_call))
                 if (rider.hostMuted) add(getString(R.string.roster_muted))
+                if (rider.recording) add(getString(R.string.roster_recording))
             }
             val name = when {
                 rider.isYou -> getString(R.string.roster_you, rider.name)

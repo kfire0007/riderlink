@@ -127,6 +127,19 @@
             android:textSize="14sp" />
     </LinearLayout>
 
+    <!-- Ride logger (ticket 21): only when a finished ride log exists and the recorder is on -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnShareRideLog"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="44dp"
+        android:text="@string/share_ride_log"
+        android:textColor="@color/signal_amber"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/barBatteryReadiness"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
     <LinearLayout
         android:id="@+id/barBatteryReadiness"
         android:layout_width="0dp"

@@ -38,6 +38,11 @@ class RiderProfile(context: Context) {
             ?: MicSensitivity.DEFAULT
         set(value) = prefs.edit().putString(KEY_MIC_SENSITIVITY, value.name).apply()
 
+    /** Release builds: the hidden "Ride recorder" switch in Diagnostics (debug builds always record). */
+    var rideRecorderOn: Boolean
+        get() = prefs.getBoolean(KEY_RIDE_RECORDER, false)
+        set(value) = prefs.edit().putBoolean(KEY_RIDE_RECORDER, value).apply()
+
     fun joinRequest(): JoinRequest =
         JoinRequest(displayName, JoinRequest.FLAG_ANDROID or JoinRequest.FLAG_OPUS, riderKey)
 
@@ -48,5 +53,6 @@ class RiderProfile(context: Context) {
         const val KEY_NAME = "display_name"
         const val KEY_RIDER_KEY = "rider_key"
         const val KEY_MIC_SENSITIVITY = "mic_sensitivity"
+        const val KEY_RIDE_RECORDER = "ride_recorder"
     }
 }

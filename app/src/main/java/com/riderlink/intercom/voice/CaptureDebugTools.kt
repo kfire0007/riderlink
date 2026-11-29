@@ -36,7 +36,9 @@ import java.util.Locale
 class CaptureDebugTools(
     context: Context,
     private val engine: IntercomAudioEngine,
-    private val headset: HeadsetRouteManager
+    private val headset: HeadsetRouteManager,
+    /** Also gets every line (the ride logger's events). */
+    private val sink: (String) -> Unit = {}
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -122,6 +124,7 @@ class CaptureDebugTools(
 
     private fun log(line: String) {
         Log.i(TAG, line)
+        sink(line)
         runCatching { logFile.appendText(clock.format(Date()) + " " + line + '\n') }
     }
 

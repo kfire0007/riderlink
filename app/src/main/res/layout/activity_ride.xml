@@ -97,6 +97,35 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- RIDE LOGGER (ticket 21): shown only while this phone records the ride -->
+        <LinearLayout
+            android:id="@+id/rowRecording"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/txtRecordingBadge"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/recording_badge"
+                android:textColor="@color/cutoff_crimson"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnMarkRide"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:text="@string/mark_ride_button"
+                android:textColor="@color/ink_white" />
+        </LinearLayout>
+
         <!-- CONDITIONAL ALERT STRIP -->
         <TextView
             android:id="@+id/txtRideAlert"

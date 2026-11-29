@@ -126,7 +126,7 @@ class FakeLink(
         removedCount++
     }
 
-    override fun sendMusicPref(level: com.riderlink.intercom.music.MusicLevel, onSpeaker: Boolean) {
+    override fun sendMusicPref(level: com.riderlink.intercom.music.MusicLevel, onSpeaker: Boolean, recording: Boolean) {
         musicPrefsSent += level
         onSpeakerSent += onSpeaker
     }
@@ -165,8 +165,8 @@ class FakeGateway(
     /** A group Host: another rider joins this gateway as its own link. */
     fun riderJoins(id: Int, name: String): FakeLink = FakeLink(kind, id, name).also { events!!.onLinked(it) }
     fun riderLeaves(rider: FakeLink) = events!!.onGoodbye(rider)
-    fun musicPref(rider: FakeLink, level: com.riderlink.intercom.music.MusicLevel, onSpeaker: Boolean = false) =
-        events!!.onMusicPref(rider, level, onSpeaker)
+    fun musicPref(rider: FakeLink, level: com.riderlink.intercom.music.MusicLevel, onSpeaker: Boolean = false, recording: Boolean = false) =
+        events!!.onMusicPref(rider, level, onSpeaker, recording)
 }
 
 class FakeDialer : HostDialer {

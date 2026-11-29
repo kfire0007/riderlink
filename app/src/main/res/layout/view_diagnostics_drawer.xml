@@ -183,6 +183,23 @@
             android:textSize="14sp" />
     </LinearLayout>
 
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/switchRideRecorder"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:text="@string/ride_recorder_switch"
+        android:textColor="@color/ink_white"
+        android:textSize="14sp" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnShareRideLog"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:text="@string/share_ride_log"
+        android:textColor="@color/ink_white" />
+
     <TextView
         android:id="@+id/txtDiagBattery"
         android:layout_width="match_parent"

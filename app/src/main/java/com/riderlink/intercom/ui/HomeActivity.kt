@@ -35,12 +35,17 @@ class HomeActivity : AppCompatActivity() {
         binding.barBatteryReadiness.setOnClickListener {
             showBatteryChecklistDialog()
         }
+        binding.btnShareRideLog.setOnClickListener { RideLogShare.share(this, RiderLinkApp.from(this).voice.recording) }
     }
 
     override fun onResume() {
         super.onResume()
         refreshBatteryBanner()
         renderRiderName()
+        // The ride logger's last ride, for testers (ticket 21).
+        val recording = RiderLinkApp.from(this).voice.recording
+        binding.btnShareRideLog.visibility =
+            if (recording.enabled && recording.lastFinishedRide() != null) android.view.View.VISIBLE else android.view.View.GONE
     }
 
     private fun renderRiderName() {

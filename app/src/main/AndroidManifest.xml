@@ -74,6 +74,17 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- The ride logger's "Share last ride log" (ticket 21): only the zips in cache/ride-logs. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.ridelogs"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/ride_log_paths" />
+        </provider>
+
         <service
             android:name=".service.IntercomForegroundService"
             android:exported="false"

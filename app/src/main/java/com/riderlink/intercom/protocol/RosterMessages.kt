@@ -18,6 +18,9 @@ data class RosterEntry(
         const val HOST_MUTED = 0x10
         const val HOST = 0x20
         const val SAFARI = 0x40
+
+        /** This rider's phone is recording the ride (ride logger). */
+        const val RECORDING = 0x80
     }
 }
 

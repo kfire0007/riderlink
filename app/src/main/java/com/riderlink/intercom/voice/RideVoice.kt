@@ -101,8 +101,13 @@ class RideVoice(
         getTalkMode = { talk.state.value.mode },
         onPttPressedChanged = { setPttPressed(it) },
         onTogglePtt = { togglePtt() },
-        onToggleMute = { toggleMute() }
+        onToggleMute = { toggleMute() },
+        isRecording = { recording.recording.value },
+        onMarker = { markRide("headset") }
     )
+
+    /** The ride logger (ticket 21): every ride in debug builds; in release with the Diagnostics switch. */
+    val recording = RideRecording(context, engine, ride, headset.routeState, talk.state, profile, scope)
 
     private var pipelineStarted = false
     private var hasLinkedOnce = false
@@ -133,6 +138,7 @@ class RideVoice(
         val netClock = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US)
         val netLog: (String) -> Unit = { line ->
             Log.i(NET_LOG_TAG, line)
+            recording.event(line)
             if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                 runCatching { netLogFile.appendText(netClock.format(java.util.Date()) + " " + line + '\n') }
             }
@@ -146,8 +152,14 @@ class RideVoice(
             engine.onSpeechWindow = { window -> Log.d(SPEECH_LOG_TAG, window.toString()) }
             engine.netProbe = NetHealthProbe(netLog) // [DEBUG-net]
             keepMicClipsForDebugging(context)
-            CaptureDebugTools(context, engine, headset).install() // tickets 15 and 16
+            CaptureDebugTools(context, engine, headset) { recording.event(it) }.install() // tickets 15 and 16
         }
+        // The ride logger hears the raw mic and what this phone plays (it does nothing unless recording).
+        engine.onRawMicFrame = { frame ->
+            micClips?.add(frame)
+            recording.recorder.onMicFrame(frame)
+        }
+        engine.onPlayedFrame = { frame -> recording.recorder.onPlayedFrame(frame) }
         scope.launch { headset.preferredMic.collect { engine.setPreferredMic(it) } }
         // A phone playing through its speaker hears the music in its own mic, so its voice mustn't
         // duck the music (docs/adr/0004): the Host just stops counting it; a Peer tells its Host.
@@ -172,7 +184,6 @@ class RideVoice(
         val recorder = MicClipRecorder(seconds = 60)
         micClips = recorder
         micClipFile = File(context.filesDir, "mic-clip.wav")
-        engine.onRawMicFrame = { frame -> recorder.add(frame) }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, intent: Intent) = saveMicClip()
         }
@@ -207,6 +218,7 @@ class RideVoice(
 
     /** Hot path from the Ride: one incoming voice frame. */
     fun onVoice(link: PeerLink, codecId: Byte, sequence: Long, bytes: ByteArray, offset: Int, length: Int) {
+        recording.recorder.onPacket(link.riderId, sequence, length)
         engine.onIncomingAudio(link, codecId, sequence, bytes, offset, length)
     }
 
@@ -307,6 +319,7 @@ class RideVoice(
         headset.start()
         engine.setMicSensitivity(talk.state.value.micSensitivity)
         engine.start()
+        recording.onPipelineStarted(role)
         callHandler.start()
         buttons.start()
     }
@@ -321,6 +334,12 @@ class RideVoice(
         callHandler.stop()
         engine.stop()
         headset.stop()
+        recording.onPipelineStopped()
+    }
+
+    /** A ride-log marker ("something was wrong here"), with a chime in-ear when it was written. */
+    fun markRide(source: String) {
+        if (recording.mark(source) && pipelineStarted) engine.playChime(ChimeType.MARKER)
     }
 
     private fun startSpeakingReporter() {

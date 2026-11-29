@@ -9,9 +9,20 @@ import org.junit.Test
 class MusicPrefTest {
 
     @Test
-    fun encodesMutedThenVolumeThenOnSpeaker() {
-        assertArrayEquals(byteArrayOf(0, 66, 0), MusicPref(muted = false, volume = 66).encode())
-        assertArrayEquals(byteArrayOf(1, 0, 1), MusicPref(muted = true, volume = 0, onSpeaker = true).encode())
+    fun encodesMutedThenVolumeThenOnSpeakerThenRecording() {
+        assertArrayEquals(byteArrayOf(0, 66, 0, 0), MusicPref(muted = false, volume = 66).encode())
+        assertArrayEquals(byteArrayOf(1, 0, 1, 0), MusicPref(muted = true, volume = 0, onSpeaker = true).encode())
+        assertArrayEquals(byteArrayOf(0, 50, 0, 1), MusicPref(muted = false, volume = 50, recording = true).encode())
+    }
+
+    @Test
+    fun aRecordingPeerSaysSo_andAThreeByteOneFromAnOlderPeerMeansNotRecording() {
+        val rec = MusicPref(muted = false, volume = 33, onSpeaker = true, recording = true).encode()
+        assertEquals(MusicPref(muted = false, volume = 33, onSpeaker = true, recording = true), MusicPref.decode(rec, 0, rec.size))
+        val older = byteArrayOf(0, 33, 1)
+        assertEquals(false, MusicPref.decode(older, 0, older.size)!!.recording)
+        // Only [length] counts, even when the buffer holds more.
+        assertEquals(false, MusicPref.decode(byteArrayOf(0, 33, 1, 1), 0, 3)!!.recording)
     }
 
     @Test

@@ -160,6 +160,10 @@ class IntercomAudioEngine(
     @Volatile
     var onRawMicFrame: ((ShortArray) -> Unit)? = null
 
+    /** Every frame this phone plays, chimes included, just before it goes out (playback thread; the ride logger). */
+    @Volatile
+    var onPlayedFrame: ((ShortArray) -> Unit)? = null
+
     /** [DEBUG-net] Debug builds: logs arrival, mixing and playback health every 2 s. */
     @Volatile var netProbe: NetHealthProbe? = null
     private val speechWindow = SpeechWindow()
@@ -465,6 +469,7 @@ class IntercomAudioEngine(
                     jitterBuffer.pop(rxPlayPcm)
                 }
                 chimePlayer.mixInto(rxPlayPcm, AudioConfig.SAMPLES_PER_FRAME)
+                onPlayedFrame?.invoke(rxPlayPcm)
                 val written = track.write(rxPlayPcm, 0, AudioConfig.SAMPLES_PER_FRAME)
                 if (written < 0) break
                 netProbe?.let { probe -> // [DEBUG-net]

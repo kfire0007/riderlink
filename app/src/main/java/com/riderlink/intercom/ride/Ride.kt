@@ -86,6 +86,12 @@ class Ride(
     /** This phone plays through its speaker (no headset); a Peer tells its Host (docs/adr/0004). */
     private var onSpeaker = false
 
+    /** This phone records the ride (ride logger); a Peer tells its Host, and the Roster shows it. */
+    private var recording = false
+
+    /** Host: riders whose phone records the ride. */
+    private val recordingLinks: MutableSet<PeerLink> = ConcurrentHashMap.newKeySet()
+
     // --- Commands --------------------------------------------------------------------------
 
     /** Hosts on [kind]. Does nothing if already hosting on [kind]; retries if that ride failed. */
@@ -151,9 +157,17 @@ class Ride(
         sendMusicPrefToHost()
     }
 
-    /** Peer: tells the Host this rider's music level and whether it's on speaker (MUSIC_PREF). */
+    /** Either role: whether this phone records the ride. A Peer tells its Host; a Host shows it. */
+    fun setRecording(recording: Boolean) = scheduler.post {
+        if (this.recording == recording) return@post
+        this.recording = recording
+        sendMusicPrefToHost()
+        publishRoster()
+    }
+
+    /** Peer: tells the Host this rider's music level, whether it's on speaker, and if it records (MUSIC_PREF). */
     private fun sendMusicPrefToHost() {
-        if (_state.value.role == RideRole.PEER) links.keys.forEach { it.sendMusicPref(_musicLevel.value, onSpeaker) }
+        if (_state.value.role == RideRole.PEER) links.keys.forEach { it.sendMusicPref(_musicLevel.value, onSpeaker, recording) }
     }
 
     /** Host, from the voice side: who is talking right now (for the roster's speaking badges). */
@@ -360,6 +374,7 @@ class Ride(
         mutedSnapshot = emptySet()
         musicLevels.clear()
         speakerLinks.clear()
+        recordingLinks.clear()
         hostSpeaking = false
         speakingLinks = emptySet()
         lastSentRoster = null
@@ -373,7 +388,7 @@ class Ride(
         log("${link.kind} link ${if (existing == null) "linked" else "recovered"}")
         links[link] = existing?.copy(status = LinkStatus.LINKED) ?: RideLink(link.kind, LinkStatus.LINKED)
         if (existing == null && localOnCall) link.sendControl(PeerControl.ON_CALL)
-        if (existing == null && _state.value.role == RideRole.PEER) link.sendMusicPref(_musicLevel.value, onSpeaker)
+        if (existing == null && _state.value.role == RideRole.PEER) link.sendMusicPref(_musicLevel.value, onSpeaker, recording)
         publishLinks()
         val phase = _state.value.phase
         if (phase == RidePhase.WaitingForPeers || phase == RidePhase.Linking) {
@@ -403,6 +418,7 @@ class Ride(
         links.remove(link)
         musicLevels.remove(link)
         speakerLinks.remove(link)
+        recordingLinks.remove(link)
         if (mutedLinks.remove(link)) mutedSnapshot = mutedLinks.toSet()
         speakingLinks = speakingLinks - link
         publishLinks()
@@ -468,7 +484,7 @@ class Ride(
         val s = _state.value
         if (s.role != RideRole.HOST) return
         val roster = buildList {
-            add(RosterRider(0, hostRiderName(), isHost = true, isYou = true, speaking = hostSpeaking, onCall = localOnCall))
+            add(RosterRider(0, hostRiderName(), isHost = true, isYou = true, speaking = hostSpeaking, onCall = localOnCall, recording = recording))
             links.forEach { (link, ride) ->
                 add(
                     RosterRider(
@@ -480,7 +496,8 @@ class Ride(
                         reconnecting = ride.status == LinkStatus.RECONNECTING,
                         speaking = link in speakingLinks,
                         onCall = ride.onCall,
-                        hostMuted = link in mutedLinks
+                        hostMuted = link in mutedLinks,
+                        recording = link in recordingLinks
                     )
                 )
             }
@@ -511,6 +528,7 @@ class Ride(
         if (hostMuted) flags = flags or RosterEntry.HOST_MUTED
         if (isHost) flags = flags or RosterEntry.HOST
         if (isSafari) flags = flags or RosterEntry.SAFARI
+        if (recording) flags = flags or RosterEntry.RECORDING
         return RosterEntry(riderId, name, flags)
     }
 
@@ -527,7 +545,8 @@ class Ride(
                 reconnecting = it.has(RosterEntry.RECONNECTING),
                 speaking = it.has(RosterEntry.SPEAKING),
                 onCall = it.has(RosterEntry.ON_CALL),
-                hostMuted = it.has(RosterEntry.HOST_MUTED)
+                hostMuted = it.has(RosterEntry.HOST_MUTED),
+                recording = it.has(RosterEntry.RECORDING)
             )
         }
         val s = _state.value
@@ -599,10 +618,12 @@ class Ride(
         override fun onRoster(link: PeerLink, roster: RosterSync, yourId: Int) =
             onScheduler(myEpoch) { this@Ride.onRoster(roster, yourId) }
 
-        override fun onMusicPref(link: PeerLink, level: MusicLevel, onSpeaker: Boolean) = onScheduler(myEpoch) {
+        override fun onMusicPref(link: PeerLink, level: MusicLevel, onSpeaker: Boolean, recording: Boolean) = onScheduler(myEpoch) {
             if (link !in links) return@onScheduler
             musicLevels[link] = level
             if (onSpeaker) speakerLinks.add(link) else speakerLinks.remove(link)
+            val changed = if (recording) recordingLinks.add(link) else recordingLinks.remove(link)
+            if (changed) publishRoster()
         }
 
         override fun onRemoved(link: PeerLink) = onScheduler(myEpoch) {

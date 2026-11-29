@@ -7,19 +7,29 @@ import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
+import com.riderlink.intercom.record.TriplePress
 
 /**
  * Handles hardware Volume Down hold-to-talk (in PTT mode) and Bluetooth/wired
  * earphone media button clicks via MediaSession (toggle PTT or toggle Mute).
+ *
+ * While the ride is being recorded, a quick triple press of the headset button (or the "previous
+ * track" a headset sends for one) drops a marker in the ride log instead of a third toggle.
  */
 class HardwareButtonController(
     private val context: Context,
     private val getTalkMode: () -> TalkMode,
     private val onPttPressedChanged: (Boolean) -> Unit,
     private val onTogglePtt: () -> Unit,
-    private val onToggleMute: () -> Unit
+    private val onToggleMute: () -> Unit,
+    /** True while the ride logger records; only then does a triple press mean a marker. */
+    private val isRecording: () -> Boolean = { false },
+    private val onMarker: () -> Unit = {}
 ) {
+    private val triple = TriplePress()
+
     private var mediaSession: MediaSession? = null
     private var volumePttDown = false
 
@@ -41,10 +51,19 @@ class HardwareButtonController(
                         KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
                         KeyEvent.KEYCODE_MEDIA_PLAY,
                         KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                            if (isRecording() && triple.press(SystemClock.elapsedRealtime())) {
+                                onMarker()
+                                return true
+                            }
                             when (getTalkMode()) {
                                 TalkMode.PUSH_TO_TALK -> onTogglePtt()
                                 TalkMode.HANDS_FREE -> onToggleMute()
                             }
+                            return true
+                        }
+                        // Many Bluetooth headsets turn a triple press into "previous track".
+                        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (isRecording()) {
+                            onMarker()
                             return true
                         }
                     }

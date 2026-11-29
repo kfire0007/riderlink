@@ -101,6 +101,14 @@
     <string name="roster_speaking">speaking</string>
     <string name="roster_reconnecting">reconnecting</string>
     <string name="roster_on_call">on a call</string>
+    <string name="roster_recording">recording</string>
+    <string name="recording_badge">● Recording this ride</string>
+    <string name="mark_ride_button">Mark</string>
+    <string name="mark_ride_done">Marked in the ride log</string>
+    <string name="ride_recorder_switch">Ride recorder (for testing: records voice and logs)</string>
+    <string name="ride_recorder_debug_on">Ride recorder: always on in this test build</string>
+    <string name="share_ride_log">Share last ride log</string>
+    <string name="share_ride_log_none">No finished ride log yet</string>
     <string name="roster_muted">muted by rider</string>
     <string name="roster_action_mute">Mute %1$s</string>
     <string name="roster_action_unmute">Unmute %1$s</string>
