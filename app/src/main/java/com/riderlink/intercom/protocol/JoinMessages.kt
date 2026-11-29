@@ -68,19 +68,24 @@ data class JoinRequest(
 }
 
 /**
- * JOIN_ACK payload (after the control code byte): `[assignedSenderId:1][codecId:1][rosterVersion:1]`.
- * An [assignedSenderId] of [GROUP_FULL] means the Host refused the join.
+ * JOIN_ACK payload (after the control code byte): `[assignedSenderId:1][codecId:1][rosterVersion:1][flags:1]`.
+ * An [assignedSenderId] of [GROUP_FULL] means the Host refused the join. [flags] (v0.3+, ADR 0006)
+ * carries [FLAG_TWO_WAY]: on an accepted join, "this is a Two-way ride"; on a refused one, "refused
+ * because it's a Two-way ride". Older Peers read three bytes and see a full group.
  */
 data class JoinAck(
     val assignedSenderId: Int,
     val codecId: Byte,
-    val rosterVersion: Int
+    val rosterVersion: Int,
+    val flags: Int = 0
 ) {
+    val twoWay: Boolean get() = flags and FLAG_TWO_WAY != 0
+
     val isRefused: Boolean get() = assignedSenderId == GROUP_FULL || assignedSenderId == REMOVED
 
     val wasRemoved: Boolean get() = assignedSenderId == REMOVED
 
-    fun encode(): ByteArray = byteArrayOf(assignedSenderId.toByte(), codecId, rosterVersion.toByte())
+    fun encode(): ByteArray = byteArrayOf(assignedSenderId.toByte(), codecId, rosterVersion.toByte(), flags.toByte())
 
     companion object {
         const val GROUP_FULL: Int = 0
@@ -88,12 +93,16 @@ data class JoinAck(
         /** The Host removed this rider earlier in the ride; it can't rejoin until the ride ends. */
         const val REMOVED: Int = 0xFF
 
+        /** See the class: this is (or the refusal is because it's) a Two-way ride. */
+        const val FLAG_TWO_WAY: Int = 0x01
+
         fun decode(bytes: ByteArray, offset: Int, length: Int): JoinAck? {
             if (length < 3) return null
             return JoinAck(
                 assignedSenderId = bytes[offset].toInt() and 0xFF,
                 codecId = bytes[offset + 1],
-                rosterVersion = bytes[offset + 2].toInt() and 0xFF
+                rosterVersion = bytes[offset + 2].toInt() and 0xFF,
+                flags = if (length >= 4 && offset + 3 < bytes.size) bytes[offset + 3].toInt() and 0xFF else 0
             )
         }
     }

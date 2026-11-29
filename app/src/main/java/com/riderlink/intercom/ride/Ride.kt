@@ -46,7 +46,7 @@ class Ride(
 
     private sealed interface Command {
         /** [sessionToken] null means "issue a new one". */
-        data class Host(val kind: NetworkKind, val sessionToken: Int? = null) : Command
+        data class Host(val kind: NetworkKind, val rideKind: RideKind = RideKind.GROUP, val sessionToken: Int? = null) : Command
         data class Join(val invitation: PairingInvitation, val via: JoinVia) : Command
     }
 
@@ -89,17 +89,23 @@ class Ride(
     /** This phone records the ride (ride logger); a Peer tells its Host, and the Roster shows it. */
     private var recording = false
 
+    /** Host: the kind of ride being hosted, readable from gateway threads (admission). */
+    @Volatile private var hostRideKind = RideKind.GROUP
+
     /** Host: riders whose phone records the ride. */
     private val recordingLinks: MutableSet<PeerLink> = ConcurrentHashMap.newKeySet()
 
     // --- Commands --------------------------------------------------------------------------
 
-    /** Hosts on [kind]. Does nothing if already hosting on [kind]; retries if that ride failed. */
-    fun host(kind: NetworkKind) {
+    /**
+     * Hosts a [rideKind] ride on [kind]. Does nothing if already hosting that; retries if that ride
+     * failed; a different [rideKind] starts a new ride (a ride never changes kind).
+     */
+    fun host(kind: NetworkKind, rideKind: RideKind = RideKind.GROUP) {
         val from = caller()
         scheduler.post {
-            log("host($kind) from $from, now ${_state.value.role} ${_state.value.networkKind} ${_state.value.phase}")
-            onHost(kind)
+            log("host($kind, $rideKind) from $from, now ${_state.value.role} ${_state.value.networkKind} ${_state.value.kind} ${_state.value.phase}")
+            onHost(kind, rideKind)
         }
     }
 
@@ -199,9 +205,9 @@ class Ride(
 
     // --- Command handling ------------------------------------------------------------------
 
-    private fun onHost(kind: NetworkKind) {
+    private fun onHost(kind: NetworkKind, rideKind: RideKind) {
         val s = _state.value
-        if (s.role == RideRole.HOST && s.networkKind == kind) {
+        if (s.role == RideRole.HOST && s.networkKind == kind && s.kind == rideKind) {
             when (s.phase) {
                 RidePhase.FormingNetwork, RidePhase.WaitingForPeers, RidePhase.Riding -> return
                 is RidePhase.Failed, is RidePhase.NetworkLost -> {
@@ -211,7 +217,7 @@ class Ride(
                 else -> Unit
             }
         }
-        submit(Command.Host(kind))
+        submit(Command.Host(kind, rideKind))
     }
 
     private fun submit(command: Command) {
@@ -266,10 +272,12 @@ class Ride(
             is Command.Host -> {
                 val token = command.sessionToken ?: newSessionToken()
                 currentCommand = command.copy(sessionToken = token)
+                hostRideKind = command.rideKind
                 _state.value = RideState(
                     phase = RidePhase.FormingNetwork,
                     role = RideRole.HOST,
-                    networkKind = command.kind
+                    networkKind = command.kind,
+                    kind = command.rideKind
                 )
                 when (command.kind) {
                     NetworkKind.HOTSPOT -> hotspotFormer.start(hotspotEvents(myEpoch, token))
@@ -639,6 +647,25 @@ class Ride(
         }
 
         override fun onRejected(link: PeerLink, reason: String) = onScheduler(myEpoch) { fail(reason) }
+
+        override fun isTwoWayRide(): Boolean = hostRideKind == RideKind.TWO_WAY
+
+        override fun admitNewRider(kind: LinkKind): Boolean {
+            // voiceLinks includes a reconnecting rider, who keeps the one place.
+            if (hostRideKind != RideKind.TWO_WAY || voiceLinks.isEmpty()) return true
+            onScheduler(myEpoch) {
+                log("Turned away a $kind phone: this is a two-way ride")
+                _state.value = _state.value.copy(refusedRiders = _state.value.refusedRiders + 1)
+            }
+            return false
+        }
+
+        override fun onRideKind(link: PeerLink, kind: RideKind) = onScheduler(myEpoch) {
+            if (_state.value.role == RideRole.PEER && _state.value.kind != kind) {
+                log("The Host says this is a $kind ride")
+                _state.value = _state.value.copy(kind = kind)
+            }
+        }
 
         override fun onRoster(link: PeerLink, roster: RosterSync, yourId: Int) =
             onScheduler(myEpoch) { this@Ride.onRoster(roster, yourId) }

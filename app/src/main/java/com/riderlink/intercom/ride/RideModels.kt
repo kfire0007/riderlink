@@ -7,6 +7,12 @@ enum class RideRole {
     PEER
 }
 
+/**
+ * What kind of Ride the Host chose when starting (spec section 1, ticket 17; ADR 0006): a
+ * **Two-way ride** has exactly one other Rider; a **Group ride** has any number. Never changes mid-ride.
+ */
+enum class RideKind { TWO_WAY, GROUP }
+
 /** How the Ride's local network came about. */
 enum class NetworkKind {
     /** The Host formed a private Hotspot. */
@@ -113,6 +119,10 @@ data class RideState(
     val phase: RidePhase = RidePhase.Idle,
     val role: RideRole? = null,
     val networkKind: NetworkKind? = null,
+    /** Host: what it chose. Peer: what the Host said (Group until it says). */
+    val kind: RideKind = RideKind.GROUP,
+    /** Host of a Two-way ride: how many extra phones were turned away (the ride screen says so). */
+    val refusedRiders: Int = 0,
     /** Host: what Peers scan or type. Peer: what this phone joined with. */
     val invitation: PairingInvitation? = null,
     val links: List<RideLink> = emptyList(),

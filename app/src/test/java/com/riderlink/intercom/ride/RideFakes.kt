@@ -167,6 +167,10 @@ class FakeGateway(
     fun riderLeaves(rider: FakeLink) = events!!.onGoodbye(rider)
     fun musicPref(rider: FakeLink, level: com.riderlink.intercom.music.MusicLevel, onSpeaker: Boolean = false, recording: Boolean = false) =
         events!!.onMusicPref(rider, level, onSpeaker, recording)
+    /** What the real gateway asks before admitting a new phone. */
+    fun mayAdmit(): Boolean = events!!.admitNewRider(kind)
+    fun isTwoWay(): Boolean = events!!.isTwoWayRide()
+    fun riderReconnecting(rider: FakeLink) = events!!.onReconnecting(rider)
 }
 
 class FakeDialer : HostDialer {
@@ -203,6 +207,7 @@ class FakeDialer : HostDialer {
     fun control(c: PeerControl) = events!!.onControl(link, c)
     fun roster(sync: com.riderlink.intercom.protocol.RosterSync, yourId: Int) = events!!.onRoster(link, sync, yourId)
     fun removed() = events!!.onRemoved(link)
+    fun rideKind(kind: RideKind) = events!!.onRideKind(link, kind)
 }
 
 class RecordingVoiceReceiver : VoiceReceiver {

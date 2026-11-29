@@ -29,6 +29,7 @@ import com.riderlink.intercom.ride.JoinVia
 import com.riderlink.intercom.ride.NetworkKind
 import com.riderlink.intercom.ride.PairingInvitation
 import com.riderlink.intercom.ride.RidePhase
+import com.riderlink.intercom.ride.RideKind
 import com.riderlink.intercom.ride.RideRole
 import com.riderlink.intercom.ride.RideState
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +46,9 @@ class PairActivity : AppCompatActivity() {
     private lateinit var binding: ActivityPairBinding
     private lateinit var role: RideRole
     private var selectedNetwork = NetworkKind.HOTSPOT
+
+    /** Host: Two-way or Group (ADR 0006); remembered on this phone. */
+    private var selectedRideKind = RideKind.TWO_WAY
     private var isIphoneHostTab = false
     private var iphoneStepSafari = false
     private var lastHostInvitation: PairingInvitation? = null
@@ -125,6 +129,22 @@ class PairActivity : AppCompatActivity() {
             hideError()
             renderRolePanels()
             updatePreFlightAndStartIfReady()
+        }
+
+        // The kind of ride: the last one chosen, or the one already being hosted.
+        selectedRideKind = prefs.getString(KEY_RIDE_KIND, null)?.let { saved -> RideKind.entries.firstOrNull { it.name == saved } }
+            ?: RideKind.TWO_WAY
+        ride.state.value.takeIf { it.role == RideRole.HOST }?.let { selectedRideKind = it.kind }
+        binding.toggleRideKind.check(if (selectedRideKind == RideKind.TWO_WAY) R.id.btnRideTwoWay else R.id.btnRideGroup)
+        renderRideKindHint()
+        binding.toggleRideKind.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val kind = if (checkedId == R.id.btnRideTwoWay) RideKind.TWO_WAY else RideKind.GROUP
+            if (kind == selectedRideKind) return@addOnButtonCheckedListener
+            selectedRideKind = kind
+            prefs.edit().putString(KEY_RIDE_KIND, kind.name).apply()
+            renderRideKindHint()
+            updatePreFlightAndStartIfReady() // a new kind is a new ride, with a new invite
         }
 
         // Coming back to a ride that is already hosting: open on its tab, so the Ride sees the same
@@ -338,7 +358,7 @@ class PairActivity : AppCompatActivity() {
 
         if (role == RideRole.HOST) {
             // The Ride ignores this if it is already hosting on this network, and retries if that failed.
-            ride.host(selectedNetwork)
+            ride.host(selectedNetwork, selectedRideKind)
         }
     }
 
@@ -400,6 +420,12 @@ class PairActivity : AppCompatActivity() {
         }
     }
 
+    private fun renderRideKindHint() {
+        binding.txtRideKindHint.setText(
+            if (selectedRideKind == RideKind.TWO_WAY) R.string.ride_kind_two_way_hint else R.string.ride_kind_group_hint
+        )
+    }
+
     private fun showWifiFallbackPanel(qr: QrPayload) {
         binding.panelJoinWifiFallback.visibility = View.VISIBLE
         binding.txtFallbackWifiCreds.text = "Wi-Fi: ${qr.ssid}\nPassword: ${qr.passphrase}"
@@ -419,6 +445,7 @@ class PairActivity : AppCompatActivity() {
         private const val PREFS_NAME = "riderlink_prefs"
         private const val KEY_LAST_IP = "last_host_ip"
         private const val KEY_LAST_PORT = "last_host_port"
+        private const val KEY_RIDE_KIND = "ride_kind"
         private const val STATE_LAST_SCANNED_QR = "state_last_scanned_qr"
         private const val SCANNER_CLOSE_DELAY_MS = 350L
     }

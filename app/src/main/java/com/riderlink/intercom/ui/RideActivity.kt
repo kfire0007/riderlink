@@ -25,6 +25,7 @@ import com.riderlink.intercom.music.MusicState
 import com.riderlink.intercom.oem.BatteryOptimizationHelper
 import com.riderlink.intercom.ride.LinkKind
 import com.riderlink.intercom.ride.LinkStatus
+import com.riderlink.intercom.ride.RideKind
 import com.riderlink.intercom.ride.RideOutcome
 import com.riderlink.intercom.ride.RidePhase
 import com.riderlink.intercom.ride.RideRole
@@ -45,6 +46,10 @@ class RideActivity : AppCompatActivity() {
     private val app by lazy { RiderLinkApp.from(this) }
     private var leaving = false
     private var shownRoster: List<RosterRider>? = null
+
+    /** Two-way host: when to stop showing "another phone tried to join" (ADR 0006). */
+    private var refusedSeen = 0
+    private var refusedAlertUntil = 0L
 
     /**
      * The Host picks songs, or a whole folder, with the system picker. Android's grant lasts until
@@ -311,8 +316,15 @@ class RideActivity : AppCompatActivity() {
         val sensitivityButton = MIC_SENSITIVITY_BUTTONS.getValue(talk.micSensitivity)
         if (binding.toggleMicSensitivity.checkedButtonId != sensitivityButton) binding.toggleMicSensitivity.check(sensitivityButton)
 
+        // Two-way host: a phone was turned away just now.
+        if (ride.refusedRiders > refusedSeen) {
+            refusedSeen = ride.refusedRiders
+            refusedAlertUntil = android.os.SystemClock.elapsedRealtime() + REFUSED_ALERT_MS
+        }
+        val refusedNow = android.os.SystemClock.elapsedRealtime() < refusedAlertUntil
         // Alert strip priority: local call > peer call > network gone > reconnecting > speaker fallback
         val alertText = when {
+            refusedNow && ride.role == RideRole.HOST -> getString(R.string.warn_two_way_refused)
             talk.isLocalCallPaused -> getString(R.string.warn_local_on_call)
             talk.isPeerOnCall -> getString(R.string.warn_peer_on_call)
             ride.youAreHostMuted -> getString(R.string.warn_you_are_host_muted)
@@ -373,10 +385,12 @@ class RideActivity : AppCompatActivity() {
 
     /** The group roster: one row per rider; on the Host, tapping a rider offers Mute and Remove. */
     private fun renderRoster(ride: RideState) {
-        val roster = ride.roster
+        val twoWay = ride.kind == RideKind.TWO_WAY
+        // A Two-way ride has no group roster: just the other rider, to show when they're speaking.
+        val roster = if (twoWay) ride.roster.filter { !it.isYou } else ride.roster
         if (roster == shownRoster) return
         shownRoster = roster
-        binding.panelRoster.visibility = if (roster.size > 1) View.VISIBLE else View.GONE
+        binding.panelRoster.visibility = if (roster.size > (if (twoWay) 0 else 1)) View.VISIBLE else View.GONE
         val list = binding.rosterList
         list.removeAllViews()
         for (rider in roster) {
@@ -405,7 +419,7 @@ class RideActivity : AppCompatActivity() {
                 minHeight = (40 * resources.displayMetrics.density).toInt()
                 gravity = android.view.Gravity.CENTER_VERTICAL
             }
-            if (ride.role == RideRole.HOST && !rider.isYou) {
+            if (ride.role == RideRole.HOST && !rider.isYou && !twoWay) {
                 row.setOnClickListener { offerHostActions(rider) }
             }
             list.addView(row)
@@ -444,6 +458,10 @@ class RideActivity : AppCompatActivity() {
             binding.btnMusicPlay.setIconResource(if (player.playing) R.drawable.ic_music_pause else R.drawable.ic_music_play)
             binding.btnMusicPlay.contentDescription = getString(if (player.playing) R.string.music_pause else R.string.music_play)
         }
+        // A Two-way ride has no music level per rider (ADR 0006).
+        val levels = if (ride.kind == RideKind.TWO_WAY) View.GONE else View.VISIBLE
+        binding.toggleMusicLevel.visibility = levels
+        binding.txtMusicLevelLabel.visibility = levels
         val wanted = LEVEL_BUTTONS.getValue(level)
         if (binding.toggleMusicLevel.checkedButtonId != wanted) binding.toggleMusicLevel.check(wanted)
     }
@@ -482,6 +500,9 @@ class RideActivity : AppCompatActivity() {
     )
 
     private companion object {
+        /** How long the Two-way host is told another phone was turned away. */
+        const val REFUSED_ALERT_MS = 10_000L
+
         /** Below 40% of the call volume, voice and music are too quiet to hear on a ride. */
         const val LOW_CALL_VOLUME_TENTHS = 4
 

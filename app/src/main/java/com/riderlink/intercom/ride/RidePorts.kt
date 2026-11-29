@@ -148,6 +148,18 @@ interface LinkEvents {
 
     /** Host side: this rider's music level, whether its phone plays through its speaker, and whether it records the ride. */
     fun onMusicPref(link: PeerLink, level: MusicLevel, onSpeaker: Boolean, recording: Boolean = false) {}
+
+    /**
+     * Host side, any thread: may a *new* rider (not one reconnecting) join now? False once a
+     * Two-way ride has its one other rider; the gateway then turns the phone away.
+     */
+    fun admitNewRider(kind: LinkKind): Boolean = true
+
+    /** Host side, any thread: whether this is a Two-way ride (told to each Peer when it joins). */
+    fun isTwoWayRide(): Boolean = false
+
+    /** Peer side: the Host says what kind of ride this is. */
+    fun onRideKind(link: PeerLink, kind: RideKind) {}
 }
 
 /**

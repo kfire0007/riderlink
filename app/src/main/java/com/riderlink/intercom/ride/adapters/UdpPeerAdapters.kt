@@ -103,11 +103,14 @@ private class UdpPeerLink(private val io: Executor) : PeerLink {
             if (!joinAcked.compareAndSet(false, true)) return
             if (ack.wasRemoved) {
                 events.onRejected(this@UdpPeerLink, "The rider removed you from this ride.")
+            } else if (ack.isRefused && ack.twoWay) {
+                events.onRejected(this@UdpPeerLink, "This is a two-way ride: it already has its two riders. Ask the host to start a group ride.")
             } else if (ack.isRefused) {
                 events.onRejected(this@UdpPeerLink, "The group is full. Ask the rider to remove someone, then try again.")
             } else {
                 transport.senderId = ack.assignedSenderId.toByte()
                 if (ack.codecId == CodecId.OPUS) codecId = CodecId.OPUS
+                events.onRideKind(this@UdpPeerLink, if (ack.twoWay) com.riderlink.intercom.ride.RideKind.TWO_WAY else com.riderlink.intercom.ride.RideKind.GROUP)
             }
         }
 

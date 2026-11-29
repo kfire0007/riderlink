@@ -117,6 +117,46 @@
             android:orientation="vertical"
             android:visibility="gone">
 
+            <!-- Two-way or Group (ADR 0006): chosen before anyone joins; a ride never changes kind -->
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/toggleRideKind"
+                xmlns:app="http://schemas.android.com/apk/res-auto"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:checkedButton="@+id/btnRideTwoWay"
+                app:selectionRequired="true"
+                app:singleSelection="true">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRideTwoWay"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_weight="1"
+                    android:text="@string/ride_kind_two_way"
+                    android:textColor="@color/ink_white" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRideGroup"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_weight="1"
+                    android:text="@string/ride_kind_group"
+                    android:textColor="@color/ink_white" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+
+            <TextView
+                android:id="@+id/txtRideKindHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="16dp"
+                android:gravity="center_horizontal"
+                android:text="@string/ride_kind_two_way_hint"
+                android:textColor="@color/ink_slate"
+                android:textSize="13sp" />
+
             <com.google.android.material.button.MaterialButtonToggleGroup
                 android:id="@+id/toggleIphoneStep"
                 xmlns:app="http://schemas.android.com/apk/res-auto"

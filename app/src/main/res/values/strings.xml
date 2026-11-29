@@ -65,6 +65,11 @@
     <string name="end_ride_button">End ride</string>
 
     <string name="warn_call_volume_low">Intercom volume is low (%1$d of %2$d). Press Volume Up, or tap here. RiderLink uses the call volume, not the media volume.</string>
+    <string name="ride_kind_two_way">Two-way (2 riders)</string>
+    <string name="ride_kind_group">Group (3 or more)</string>
+    <string name="ride_kind_two_way_hint">You and one other rider: a pillion, or one more bike.</string>
+    <string name="ride_kind_group_hint">Three or more riders. Let the fastest phone host.</string>
+    <string name="warn_two_way_refused">Another phone tried to join. This is a two-way ride: end it and start a group ride to add riders.</string>
     <string name="warn_host_struggling">This phone is struggling with the group size. A faster phone should host.</string>
     <string name="warn_speaker_fallback">No headset detected. Audio is using the phone speaker.</string>
     <string name="warn_headset_has_no_mic">These headphones have no mic, so your voice comes from the phone mic.</string>

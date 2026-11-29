@@ -211,12 +211,19 @@ class UdpGroupGateway(
                     return
                 }
                 departedUntil.remove(from)
-                member = member?.also { upgrade(it, req) } ?: rejoinByKey(from, req) ?: admit(from, req)
+                member = member?.also { upgrade(it, req) } ?: rejoinByKey(from, req)
+                if (member == null && !events.admitNewRider(LinkKind.ANDROID)) {
+                    // A Two-way ride already has its other rider (ADR 0006).
+                    sendTo(from, ControlCode.JOIN_ACK, JoinAck(JoinAck.GROUP_FULL, CodecId.PCM16_16K, 0, JoinAck.FLAG_TWO_WAY).encode())
+                    return
+                }
+                member = member ?: admit(from, req)
                 if (member == null) {
                     sendTo(from, ControlCode.JOIN_ACK, JoinAck(JoinAck.GROUP_FULL, CodecId.PCM16_16K, 0).encode())
                     return
                 }
-                sendTo(from, ControlCode.JOIN_ACK, JoinAck(member.senderId, member.codecId, 0).encode())
+                val flags = if (events.isTwoWayRide()) JoinAck.FLAG_TWO_WAY else 0
+                sendTo(from, ControlCode.JOIN_ACK, JoinAck(member.senderId, member.codecId, 0, flags).encode())
                 member.heartbeat.recordPacketReceived(now)
                 return
             }
@@ -298,6 +305,7 @@ class UdpGroupGateway(
         }
 
         private fun admitLegacy(from: InetSocketAddress): Member? {
+            if (!events.admitNewRider(LinkKind.ANDROID)) return null
             val id = freeSenderId() ?: return null
             val member = Member(from, id, 0, DEFAULT_NAME, legacy = true, codecId = CodecId.PCM16_16K, owner = this)
             members[from] = member

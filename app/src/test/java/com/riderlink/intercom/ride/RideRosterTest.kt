@@ -39,6 +39,50 @@ class RideRosterTest {
 
     // --- Host ------------------------------------------------------------------------------
 
+    // --- Two-way rides (ADR 0006) ------------------------------------------------------------
+
+    @Test
+    fun aTwoWayRideTakesOneOtherRider_andTurnsTheNextPhoneAway() {
+        ride.host(NetworkKind.HOTSPOT, RideKind.TWO_WAY); drain()
+        hotspot.ready(); drain()
+        assertEquals(RideKind.TWO_WAY, state.kind)
+        assertTrue(android.isTwoWay())
+        assertTrue("the first phone may join", android.mayAdmit())
+        android.riderJoins(1, "Ana"); drain()
+        assertFalse("a second Android phone is turned away", android.mayAdmit())
+        assertFalse("so is an iPhone", safari.mayAdmit())
+        drain()
+        assertEquals(2, state.refusedRiders)
+    }
+
+    @Test
+    fun aTwoWayRiderWhoIsReconnecting_keepsTheirPlace() {
+        ride.host(NetworkKind.HOTSPOT, RideKind.TWO_WAY); drain()
+        hotspot.ready(); drain()
+        val ana = android.riderJoins(1, "Ana"); drain()
+        android.riderReconnecting(ana); drain()
+        assertFalse("still taken while Ana reconnects", android.mayAdmit())
+    }
+
+    @Test
+    fun aGroupRideAdmitsAnyone_andIsNotTwoWay() {
+        hostWith(1 to "Ana", 2 to "Ben")
+        assertEquals(RideKind.GROUP, state.kind)
+        assertTrue(android.mayAdmit())
+        assertFalse(android.isTwoWay())
+    }
+
+    @Test
+    fun choosingTheOtherKindStartsANewRide() {
+        ride.host(NetworkKind.HOTSPOT, RideKind.TWO_WAY); drain()
+        hotspot.ready(); drain()
+        ride.host(NetworkKind.HOTSPOT, RideKind.GROUP); drain()
+        hotspot.ready(); drain()
+        assertEquals(RideKind.GROUP, state.kind)
+        ride.host(NetworkKind.HOTSPOT, RideKind.GROUP); drain()
+        assertEquals("the same kind again changes nothing", RidePhase.WaitingForPeers, state.phase)
+    }
+
     @Test
     fun aRecordingRiderAndARecordingHostAreMarkedInTheRosterForEveryone() {
         val (ana, ben) = hostWith(1 to "Ana", 2 to "Ben")
@@ -234,6 +278,14 @@ class RideRosterTest {
     private fun joinAndLink() {
         ride.join(PairingInvitation(null, "192.168.1.20", 49152, 1234), JoinVia.CURRENT_WIFI); drain()
         dialer.linkUp(); drain()
+    }
+
+    @Test
+    fun aPeerLearnsFromTheHostThatThisIsATwoWayRide() {
+        joinAndLink()
+        assertEquals(RideKind.GROUP, state.kind)
+        dialer.rideKind(RideKind.TWO_WAY); drain()
+        assertEquals(RideKind.TWO_WAY, state.kind)
     }
 
     @Test

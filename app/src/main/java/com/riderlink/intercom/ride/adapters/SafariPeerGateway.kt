@@ -60,6 +60,9 @@ class SafariPeerGateway(
         val received = AtomicLong(0L)
         val saidGoodbye = AtomicBoolean(false)
 
+        /** This iPhone linked before in this ride: reconnecting, not a new rider. */
+        @Volatile var linkedOnce = false
+
         @Volatile
         var rttMs = 0L
 
@@ -95,13 +98,19 @@ class SafariPeerGateway(
         }
     }
 
-    private val server = LocalWebBridgeServer(
+    private val server: LocalWebBridgeServer = LocalWebBridgeServer(
         openKeystore = openKeystore,
         keystorePassword = keystorePassword,
         loadHtmlBytes = loadHtmlBytes,
         listener = object : LocalWebBridgeServer.Listener {
             override fun onClientConnected(clientIp: String) {
                 val s = session?.takeUnless { it.removed.get() } ?: return
+                // A Two-way ride that already has its other rider turns a new iPhone away (ADR 0006).
+                if (!s.linkedOnce && !s.events.admitNewRider(LinkKind.SAFARI)) {
+                    io.execute { server.sendTextControl("ctrl:goodbye") }
+                    return
+                }
+                s.linkedOnce = true
                 s.sequence.set(0L)
                 s.saidGoodbye.set(false)
                 s.address = clientIp
