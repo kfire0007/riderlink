@@ -58,6 +58,9 @@ class IntercomAudioEngine(
     private val codec: AudioCodec = Pcm16Codec()
     /** Decides when this phone's rider is speaking (docs/adr/0004); readable for diagnostics. */
     val speech = SpeechDetector()
+
+    /** RiderLink's own level stage and limiter on the voice it sends (spec section 2). */
+    val voiceLevel = VoiceLevel()
     val jitterBuffer = JitterBuffer()
     val chimePlayer = InEarChimePlayer()
 
@@ -170,11 +173,11 @@ class IntercomAudioEngine(
     var onMicRouted: (AudioDeviceInfo?) -> Unit = {}
 
     /**
-     * The mic setting and Android effects the recorder opens with. Release builds never change it
-     * ([CaptureSettings.FORCED_ON], today's behaviour); debug builds switch it for the capture A/B.
+     * The mic setting and Android effects the recorder opens with ([CaptureSettings.DEFAULT]: echo
+     * cancelling and noise suppression off). Only debug builds change it, for tests.
      */
     @Volatile
-    var captureSettings: CaptureSettings = CaptureSettings.FORCED_ON
+    var captureSettings: CaptureSettings = CaptureSettings.DEFAULT
         private set
 
     /**
@@ -369,6 +372,7 @@ class IntercomAudioEngine(
             if (report != null) onCaptureOpened?.invoke(recorder.audioSessionId, report.toString())
             // A new mic (or the same one after a call) has its own noise floor: learn it afresh.
             speech.reset()
+            voiceLevel.reset()
             // Often still null right after start; the routing listener reports it when it lands.
             recorder.routedDevice?.let { onMicRouted(it) }
             while (captureActive()) {
@@ -383,6 +387,8 @@ class IntercomAudioEngine(
                 onRawMicFrame?.invoke(txCapturePcm)
                 // The detector hands each frame back 60 ms late with its verdict, so a word starts whole.
                 val isSpeech = speech.process(txCapturePcm, txSpeechPcm, forceSpeech = isPushToTalkHeld())
+                // After the detector: bring speech to a steady level, and never clip what's sent.
+                voiceLevel.process(txSpeechPcm, AudioConfig.SAMPLES_PER_FRAME, speaking = isSpeech)
                 val pass = shouldTransmit() && isSpeech
                 onSpeechWindow?.let { report -> if (speechWindow.add(speech, isSpeech)) report(speechWindow) }
 

@@ -26,7 +26,7 @@ import java.util.Locale
  *
  * - [SET_CAPTURE_ACTION] picks the mic setting and effects; the open mic reopens with them. Extras
  *   (strings, any subset): `source` = voice_communication | voice_recognition | unprocessed,
- *   `aec` / `agc` / `ns` = default | on | off, or `reset` = true for today's settings.
+ *   `aec` / `agc` / `ns` = default | on | off, or `reset` = true for the normal settings.
  * - [REOPEN_CALL_AUDIO_ACTION] releases the Bluetooth headset's call audio and asks for it again
  *   after `gap_ms` (int extra, default [DEFAULT_REOPEN_GAP_MS]).
  *
@@ -83,7 +83,7 @@ class CaptureDebugTools(
 
     private fun onSetCapture(intent: Intent) {
         val next = if (intent.getStringExtra("reset")?.lowercase() == "true") {
-            Result.success(CaptureSettings.FORCED_ON)
+            Result.success(CaptureSettings.DEFAULT)
         } else {
             engine.captureSettings.with(
                 source = intent.getStringExtra("source"),

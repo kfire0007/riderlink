@@ -171,8 +171,8 @@ class RideRecording(
         val speaking = s.roster.filter { it.speaking }.joinToString(",") { it.name }
         return String.format(
             Locale.US,
-            "voice speaking=%s floor=%.1f level=%.1f muted=%s ptt=%s route=%s mic=%s jitter=%d mixUs=%d | links %s | talking [%s] | rx %s | phone %s",
-            speech.speaking, speech.noiseFloorDb, speech.levelDb, t.isMuted, t.isPttTransmitting,
+            "voice speaking=%s floor=%.1f level=%.1f gain=%.1f muted=%s ptt=%s route=%s mic=%s jitter=%d mixUs=%d | links %s | talking [%s] | rx %s | phone %s",
+            speech.speaking, speech.noiseFloorDb, speech.levelDb, engine.voiceLevel.gainDb, t.isMuted, t.isPttTransmitting,
             r.routeType, r.mic?.name ?: "?", engine.jitterBuffer.currentDepthFrames,
             if (s.role == RideRole.HOST) engine.lastMixTickMicros else 0L,
             stats.ifEmpty { "-" }, speaking, engine.receiveSummary(), phone()

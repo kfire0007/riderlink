@@ -40,8 +40,9 @@ enum class EffectChoice(val key: String) {
 }
 
 /**
- * The mic setting and Android effects the recorder opens with. Release builds always use
- * [FORCED_ON] (today's behaviour); debug builds can switch it for the capture A/B (ticket 15).
+ * The mic setting and Android effects the recorder opens with. Every build opens with [DEFAULT]
+ * (spec section 2: the voice-call mic, echo cancelling and noise suppression off); debug builds can
+ * switch it for tests (ticket 15). RiderLink's own level stage and limiter (VoiceLevel) follow.
  */
 data class CaptureSettings(
     val source: MicSource = MicSource.VOICE_COMMUNICATION,
@@ -72,7 +73,19 @@ data class CaptureSettings(
     }
 
     companion object {
-        /** Today's behaviour: the voice-call mic with all three effects forced on. */
+        /** The old behaviour, kept for A/B tests: the voice-call mic with all three effects forced on. */
         val FORCED_ON = CaptureSettings()
+
+        /**
+         * What every ride uses (tickets 11 and 15): the voice-call mic with echo cancelling, gain
+         * control and noise suppression switched off. Off is taken, not left to the phone: both test
+         * phones run echo cancelling and noise suppression by default, and that made the vivo muffled.
+         */
+        val DEFAULT = CaptureSettings(
+            source = MicSource.VOICE_COMMUNICATION,
+            echoCancelling = EffectChoice.OFF,
+            automaticGain = EffectChoice.OFF,
+            noiseSuppression = EffectChoice.OFF
+        )
     }
 }
