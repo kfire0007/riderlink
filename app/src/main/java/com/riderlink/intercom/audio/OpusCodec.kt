@@ -8,55 +8,131 @@ import io.github.jaredmdobson.concentus.OpusException
 import io.github.jaredmdobson.concentus.OpusSignal
 
 /**
- * Opus voice for one stream, 16 kHz mono, 20 ms frames, via Concentus (pure Java).
+ * Opus voice for one stream, 16 kHz mono, 20 ms frames.
+ *
+ * On a phone it runs **libopus** through JNI ([NativeOpus], spec B2: about 20x faster than Concentus
+ * on a realme 5, with almost no garbage). Where the native library can't load (the desktop JVM in
+ * unit tests) it falls back to **Concentus**, the pure-Java port, with the same settings. Both make
+ * standard Opus packets, so either side can decode the other's.
  *
  * Opus keeps state between frames, so use one [OpusCodec] per direction per stream: a Peer has one
  * for its mic and one for the Host's mix; a Host has one per rider for each direction. Not thread
- * safe: confine each instance to the thread that feeds it.
+ * safe: confine each instance to the thread that feeds it. Call [close] when done with it, to free
+ * the native state (a finalizer frees it too, later, if that's missed).
  *
  * [encode] fails soft: on an encoder error it returns 0 and the caller sends nothing for that frame.
  * [decode] fills silence on a bad packet so the jitter buffer keeps its timing.
  */
 class OpusCodec(
     bitrateBps: Int = DEFAULT_BITRATE_BPS,
-    complexity: Int = DEFAULT_COMPLEXITY
+    private val complexity: Int = DEFAULT_COMPLEXITY,
+    /** Tests can force the Concentus path; phones use libopus whenever it loads. */
+    useNative: Boolean = NativeOpus.available
 ) : AudioCodec {
     override val codecId: Byte = CodecId.OPUS
 
+    /** True when this instance runs libopus, false when it runs Concentus. */
+    val isNative: Boolean = useNative
+
+    private var bitrate = bitrateBps
+
     /** Changes the encoder's bitrate from the next frame on (e.g. more bits while music plays). */
     fun setBitrate(bps: Int) {
-        encoder.setBitrate(bps)
+        bitrate = bps
+        if (isNative) {
+            if (nativeEncoder != 0L) NativeOpus.encoderSetBitrate(nativeEncoder, bps)
+        } else {
+            concentusEncoder.setBitrate(bps)
+        }
     }
 
-    private val encoder by lazy {
+    // --- libopus ------------------------------------------------------------------------------
+
+    private var nativeEncoder = 0L
+    private var nativeDecoder = 0L
+
+    private fun encoderHandle(): Long {
+        if (nativeEncoder == 0L) nativeEncoder = NativeOpus.encoderCreate(bitrate, complexity, EXPECTED_LOSS_PERCENT)
+        return nativeEncoder
+    }
+
+    private fun decoderHandle(): Long {
+        if (nativeDecoder == 0L) nativeDecoder = NativeOpus.decoderCreate()
+        return nativeDecoder
+    }
+
+    // --- Concentus (desktop tests, fallback) ---------------------------------------------------
+
+    private val concentusEncoder by lazy {
         OpusEncoder(AudioConfig.SAMPLE_RATE_HZ, 1, OpusApplication.OPUS_APPLICATION_VOIP).apply {
-            setBitrate(bitrateBps)
+            setBitrate(bitrate)
             setComplexity(complexity)
             setSignalType(OpusSignal.OPUS_SIGNAL_VOICE)
             // In-band FEC lets a decoder rebuild one lost frame from the next; cheap insurance on bikes.
             setUseInbandFEC(true)
             setPacketLossPercent(EXPECTED_LOSS_PERCENT)
-            // We skip silent frames ourselves (noise gate / mix-minus), so no DTX.
+            // We skip silent frames ourselves (the speech detector), so no DTX.
             setUseDTX(false)
         }
     }
 
-    private val decoder by lazy { OpusDecoder(AudioConfig.SAMPLE_RATE_HZ, 1) }
+    private val concentusDecoder by lazy { OpusDecoder(AudioConfig.SAMPLE_RATE_HZ, 1) }
 
-    override fun encode(pcm: ShortArray, sampleCount: Int, outBytes: ByteArray, outOffset: Int): Int =
-        try {
-            encoder.encode(pcm, 0, sampleCount, outBytes, outOffset, outBytes.size - outOffset)
+    // --- AudioCodec ---------------------------------------------------------------------------
+
+    override fun encode(pcm: ShortArray, sampleCount: Int, outBytes: ByteArray, outOffset: Int): Int {
+        if (isNative) {
+            val h = encoderHandle()
+            if (h == 0L) return 0
+            return NativeOpus.encode(h, pcm, outBytes, outOffset, outBytes.size - outOffset).coerceAtLeast(0)
+        }
+        return try {
+            concentusEncoder.encode(pcm, 0, sampleCount, outBytes, outOffset, outBytes.size - outOffset)
         } catch (_: OpusException) {
             0
         }
+    }
 
     override fun decode(inBytes: ByteArray, inOffset: Int, length: Int, outPcm: ShortArray): Int =
-        try {
-            decoder.decode(inBytes, inOffset, length, outPcm, 0, AudioConfig.SAMPLES_PER_FRAME, false)
-        } catch (_: OpusException) {
-            outPcm.fill(0, 0, AudioConfig.SAMPLES_PER_FRAME)
-            AudioConfig.SAMPLES_PER_FRAME
+        decodeInto(inBytes, inOffset, length, outPcm, fec = false)
+
+    /**
+     * Rebuilds the frame lost just *before* [inBytes] from that packet's in-band FEC (then decode
+     * [inBytes] itself as usual on the next tick). Silence if there's nothing to rebuild from.
+     */
+    fun decodeFec(inBytes: ByteArray, inOffset: Int, length: Int, outPcm: ShortArray): Int =
+        decodeInto(inBytes, inOffset, length, outPcm, fec = true)
+
+    /** Opus's own concealment for one lost frame (no packet to go on). */
+    fun conceal(outPcm: ShortArray): Int = decodeInto(null, 0, 0, outPcm, fec = false)
+
+    private fun decodeInto(inBytes: ByteArray?, inOffset: Int, length: Int, outPcm: ShortArray, fec: Boolean): Int {
+        val n = AudioConfig.SAMPLES_PER_FRAME
+        val got = if (isNative) {
+            val h = decoderHandle()
+            if (h == 0L) -1 else NativeOpus.decode(h, inBytes, inOffset, length, outPcm, fec)
+        } else {
+            try {
+                concentusDecoder.decode(inBytes, inOffset, length, outPcm, 0, n, fec)
+            } catch (_: OpusException) {
+                -1
+            }
         }
+        if (got <= 0) {
+            outPcm.fill(0, 0, n)
+            return n
+        }
+        return got
+    }
+
+    /** Frees the native encoder and decoder. The codec mustn't be used afterwards. */
+    fun close() {
+        if (nativeEncoder != 0L) { NativeOpus.encoderDestroy(nativeEncoder); nativeEncoder = 0L }
+        if (nativeDecoder != 0L) { NativeOpus.decoderDestroy(nativeDecoder); nativeDecoder = 0L }
+    }
+
+    @Suppress("ProtectedInFinal", "unused")
+    protected fun finalize() = close()
 
     companion object {
         /** Spec: 24–32 kbps for voice. 24 kbps is ~10x less airtime than PCM16's 256 kbps. */

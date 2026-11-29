@@ -6,3 +6,6 @@ app/build/
 *.iml
 *.jks
 *.keystore
+
+# NDK build output (native Opus, spec B2)
+.cxx/

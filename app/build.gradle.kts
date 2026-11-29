@@ -23,6 +23,15 @@ android {
         }
     }
 
+    // Native Opus (spec B2): libopus built from src/main/cpp with the NDK.
+    ndkVersion = "27.2.12479018"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true

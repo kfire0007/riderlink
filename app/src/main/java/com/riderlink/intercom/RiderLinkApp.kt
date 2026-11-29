@@ -101,7 +101,8 @@ class RiderLinkApp : Application() {
     private fun logOpusCost() {
         Thread({
             val r = OpusSelfCheck.run()
-            Log.i(TAG, "Opus on this device: encode ${"%.0f".format(r.encodeMicros)} us, " +
+            val impl = if (com.riderlink.intercom.audio.OpusCodec().isNative) "libopus" else "Concentus"
+            Log.i(TAG, "Opus ($impl) on this device: encode ${"%.0f".format(r.encodeMicros)} us, " +
                 "decode ${"%.0f".format(r.decodeMicros)} us, ${r.averageBytes} B/frame; " +
                 "~${r.encodesPerFrameBudget()} encodes fit in half a 20 ms frame")
         }, "RiderLink-OpusCheck").apply {

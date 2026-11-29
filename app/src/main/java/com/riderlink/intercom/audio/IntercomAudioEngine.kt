@@ -205,7 +205,12 @@ class IntercomAudioEngine(
         chimePlayer.clear()
         jitterBuffer.reset()
         groupMixer.reset()
-        synchronized(rxDecodeLock) { opusDecoders.clear() }
+        // Free the native Opus state of every per-rider codec (spec B2).
+        synchronized(rxDecodeLock) {
+            opusDecoders.values.forEach { it.close() }
+            opusDecoders.clear()
+        }
+        riderEncoders.values.forEach { it.close() }
         riderEncoders.clear()
     }
 
