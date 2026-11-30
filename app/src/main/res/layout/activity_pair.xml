@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_height="match_parent"
     android:background="@color/cockpit_black"
     android:fillViewport="true">
@@ -19,64 +20,68 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnBack"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="56dp"
-                android:minWidth="64dp"
-                android:text="@string/pair_back"
-                android:textColor="@color/ink_slate"
-                android:textSize="15sp" />
+                style="@style/Widget.RiderLink.Button.Icon"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:contentDescription="@string/pair_back"
+                app:icon="@drawable/ic_library_back" />
 
             <TextView
                 android:id="@+id/txtPairTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="14dp"
                 android:layout_weight="1"
-                android:fontFamily="sans-serif-condensed"
                 android:text="@string/pair_host_title"
-                android:textColor="@color/ink_white"
-                android:textSize="24sp"
-                android:textStyle="bold" />
+                android:textAppearance="@style/TextAppearance.RiderLink.Headline" />
         </LinearLayout>
+
+        <!-- Headset advice (spec section 11): one line; tapping it shows the full advice, offline -->
+        <TextView
+            android:id="@+id/txtHeadsetTip"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="?attr/selectableItemBackground"
+            android:paddingVertical="8dp"
+            android:text="@string/headset_tip"
+            android:textAppearance="@style/TextAppearance.RiderLink.Body"
+            android:textColor="@color/amber_on_container"
+            android:textSize="14sp" />
 
         <com.google.android.material.button.MaterialButtonToggleGroup
             android:id="@+id/toggleTransportMode"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:checkedButton="@+id/btnTabQr"
+            app:checkedButton="@+id/btnTabQr"
             app:selectionRequired="true"
-            app:singleSelection="true"
-            xmlns:app="http://schemas.android.com/apk/res-auto">
+            app:singleSelection="true">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnTabQr"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.RiderLink.Button.Segment"
                 android:layout_width="0dp"
                 android:layout_height="56dp"
                 android:layout_weight="1"
-                android:text="@string/tab_qr_link"
-                android:textColor="@color/ink_white" />
+                android:text="@string/tab_qr_link" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnTabIphone"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.RiderLink.Button.Segment"
                 android:layout_width="0dp"
                 android:layout_height="56dp"
                 android:layout_weight="1"
                 android:text="@string/tab_iphone_obr"
-                android:textColor="@color/ink_white"
                 android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnTabManual"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.RiderLink.Button.Segment"
                 android:layout_width="0dp"
                 android:layout_height="56dp"
                 android:layout_weight="1"
-                android:text="@string/tab_manual_lan"
-                android:textColor="@color/ink_white" />
+                android:text="@string/tab_manual_lan" />
         </com.google.android.material.button.MaterialButtonToggleGroup>
 
         <LinearLayout
@@ -94,17 +99,16 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/location_required_banner"
-                android:textColor="@color/signal_amber"
+                android:textColor="@color/amber_on_container"
                 android:textSize="14sp" />
 
             <com.google.android.material.button.MaterialButton
+                style="@style/Widget.RiderLink.Button.Primary"
                 android:id="@+id/btnPreFlightAction"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:layout_marginTop="8dp"
-                android:backgroundTint="@color/signal_amber"
-                android:text="@string/open_location_settings"
-                android:textColor="@color/cockpit_black" />
+                android:text="@string/open_location_settings" />
         </LinearLayout>
 
         <!-- HOST PANEL -->
@@ -117,41 +121,75 @@
             android:orientation="vertical"
             android:visibility="gone">
 
+            <!-- Two-way or Group (ADR 0006): chosen before anyone joins; a ride never changes kind -->
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/toggleRideKind"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:checkedButton="@+id/btnRideTwoWay"
+                app:selectionRequired="true"
+                app:singleSelection="true">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRideTwoWay"
+                    style="@style/Widget.RiderLink.Button.Segment"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_weight="1"
+                    android:text="@string/ride_kind_two_way" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRideGroup"
+                    style="@style/Widget.RiderLink.Button.Segment"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_weight="1"
+                    android:text="@string/ride_kind_group" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+
+            <TextView
+                android:id="@+id/txtRideKindHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="16dp"
+                android:gravity="center_horizontal"
+                android:text="@string/ride_kind_two_way_hint"
+                android:textAppearance="@style/TextAppearance.RiderLink.Caption" />
+
             <com.google.android.material.button.MaterialButtonToggleGroup
                 android:id="@+id/toggleIphoneStep"
-                xmlns:app="http://schemas.android.com/apk/res-auto"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
-                android:checkedButton="@+id/btnIphoneStepWifi"
+                app:checkedButton="@+id/btnIphoneStepWifi"
                 android:visibility="gone"
                 app:selectionRequired="true"
                 app:singleSelection="true">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnIphoneStepWifi"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.RiderLink.Button.Segment"
                     android:layout_width="0dp"
                     android:layout_height="52dp"
                     android:layout_weight="1"
-                    android:text="@string/iphone_step_wifi"
-                    android:textColor="@color/ink_white" />
+                    android:text="@string/iphone_step_wifi" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnIphoneStepSafari"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.RiderLink.Button.Segment"
                     android:layout_width="0dp"
                     android:layout_height="52dp"
                     android:layout_weight="1"
-                    android:text="@string/iphone_step_safari"
-                    android:textColor="@color/ink_white" />
+                    android:text="@string/iphone_step_safari" />
             </com.google.android.material.button.MaterialButtonToggleGroup>
 
             <FrameLayout
-                android:layout_width="260dp"
-                android:layout_height="260dp"
-                android:background="@color/qr_frame_white"
-                android:padding="12dp">
+                android:layout_width="268dp"
+                android:layout_height="268dp"
+                android:background="@drawable/bg_qr_frame"
+                android:elevation="2dp"
+                android:padding="18dp">
 
                 <ImageView
                     android:id="@+id/imgQrCode"
@@ -165,8 +203,9 @@
                 android:id="@+id/txtHostStatus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="20dp"
                 android:text="@string/host_starting_hotspot"
+                android:textAppearance="@style/TextAppearance.RiderLink.Value"
                 android:textColor="@color/live_emerald"
                 android:textSize="16sp" />
 
@@ -185,27 +224,29 @@
                 android:id="@+id/panelHostManualInfo"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:background="@drawable/bg_status_pill"
+                android:layout_marginTop="18dp"
+                android:background="@drawable/bg_card"
+                android:gravity="center_horizontal"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="18dp">
 
                 <TextView
                     android:id="@+id/txtHostAddress"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFeatureSettings="tnum"
-                    android:textColor="@color/ink_white"
-                    android:textSize="16sp" />
+                    android:textAppearance="@style/TextAppearance.RiderLink.Value"
+                    android:textColor="@color/ink_slate" />
 
                 <TextView
                     android:id="@+id/txtHostSessionCode"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
+                    android:fontFamily="sans-serif-condensed"
                     android:fontFeatureSettings="tnum"
+                    android:letterSpacing="0.02"
                     android:textColor="@color/signal_amber"
-                    android:textSize="22sp"
+                    android:textSize="26sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
@@ -220,14 +261,13 @@
             android:visibility="gone">
 
             <com.google.android.material.button.MaterialButton
+                style="@style/Widget.RiderLink.Button.Primary"
                 android:id="@+id/btnScanQr"
                 android:layout_width="match_parent"
-                android:layout_height="88dp"
-                android:backgroundTint="@color/signal_amber"
+                android:layout_height="80dp"
+                app:cornerRadius="20dp"
                 android:text="@string/join_scan_qr_button"
-                android:textColor="@color/cockpit_black"
-                android:textSize="20sp"
-                android:textStyle="bold" />
+                android:textSize="20sp" />
 
             <TextView
                 android:id="@+id/txtJoinStatus"
@@ -243,7 +283,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
-                android:background="@drawable/bg_status_pill"
+                android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:padding="16dp"
                 android:visibility="gone">
@@ -252,9 +292,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/join_wifi_fallback_title"
-                    android:textColor="@color/signal_amber"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.RiderLink.Overline"
+                    android:textColor="@color/signal_amber" />
 
                 <TextView
                     android:id="@+id/txtFallbackWifiCreds"
@@ -267,22 +306,19 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnCopyOpenWifi"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    style="@style/Widget.RiderLink.Button.Secondary"
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:layout_marginTop="12dp"
-                    android:text="@string/join_copy_open_wifi"
-                    android:textColor="@color/ink_white" />
+                    android:text="@string/join_copy_open_wifi" />
 
                 <com.google.android.material.button.MaterialButton
+                    style="@style/Widget.RiderLink.Button.Go"
                     android:id="@+id/btnConnectAfterWifi"
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
                     android:layout_marginTop="8dp"
-                    android:backgroundTint="@color/live_emerald"
-                    android:text="@string/join_connect_on_wifi"
-                    android:textColor="@color/cockpit_black"
-                    android:textStyle="bold" />
+                    android:text="@string/join_connect_on_wifi" />
             </LinearLayout>
         </LinearLayout>
 
@@ -299,7 +335,7 @@
                 android:id="@+id/edtHostIp"
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
-                android:background="@drawable/bg_status_pill"
+                android:background="@drawable/bg_input"
                 android:fontFeatureSettings="tnum"
                 android:hint="@string/manual_ip_hint"
                 android:importantForAutofill="no"
@@ -319,7 +355,7 @@
                     android:layout_width="0dp"
                     android:layout_height="56dp"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_status_pill"
+                    android:background="@drawable/bg_input"
                     android:fontFeatureSettings="tnum"
                     android:hint="@string/manual_port_hint"
                     android:importantForAutofill="no"
@@ -335,7 +371,7 @@
                     android:layout_height="56dp"
                     android:layout_marginStart="12dp"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_status_pill"
+                    android:background="@drawable/bg_input"
                     android:fontFeatureSettings="tnum"
                     android:hint="@string/manual_code_hint"
                     android:importantForAutofill="no"
@@ -347,15 +383,13 @@
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
+                style="@style/Widget.RiderLink.Button.Go"
                 android:id="@+id/btnManualConnect"
                 android:layout_width="match_parent"
                 android:layout_height="64dp"
                 android:layout_marginTop="16dp"
-                android:backgroundTint="@color/live_emerald"
                 android:text="@string/manual_connect_button"
-                android:textColor="@color/cockpit_black"
-                android:textSize="18sp"
-                android:textStyle="bold" />
+                android:textSize="18sp" />
         </LinearLayout>
 
         <!-- ERROR / RETRY STRIP -->
@@ -364,7 +398,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:background="@drawable/bg_alert_strip"
+            android:background="@drawable/bg_error_strip"
             android:orientation="vertical"
             android:padding="14dp"
             android:visibility="gone">
@@ -373,17 +407,16 @@
                 android:id="@+id/txtErrorMsg"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textColor="@color/cutoff_crimson"
+                android:textColor="@color/crimson_on_container"
                 android:textSize="14sp" />
 
             <com.google.android.material.button.MaterialButton
+                style="@style/Widget.RiderLink.Button.Secondary"
                 android:id="@+id/btnRetry"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:layout_marginTop="8dp"
-                android:backgroundTint="@color/panel_pressed"
-                android:text="@string/retry_button"
-                android:textColor="@color/ink_white" />
+                android:text="@string/retry_button" />
         </LinearLayout>
 
     </LinearLayout>

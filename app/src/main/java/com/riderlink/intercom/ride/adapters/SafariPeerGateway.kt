@@ -1,6 +1,9 @@
 package com.riderlink.intercom.ride.adapters
 
+import com.riderlink.intercom.music.MusicLevel
 import com.riderlink.intercom.protocol.CodecId
+import com.riderlink.intercom.protocol.MusicCommand
+import com.riderlink.intercom.protocol.RosterSync
 import com.riderlink.intercom.ride.LinkEvents
 import com.riderlink.intercom.ride.LinkKind
 import com.riderlink.intercom.ride.LinkStats
@@ -22,7 +25,10 @@ import java.security.SecureRandom
 /**
  * Host side: accepts one Safari peer through [LocalWebBridgeServer] (HTTPS page + WSS voice).
  *
- * Owns the Safari dialect: `ping:`/`pong:` heartbeats (sent every second here), `ctrl:` controls,
+ * Owns the Safari dialect: `ping:`/`pong:` heartbeats (sent every second here), `ctrl:` controls
+ * (including `ctrl:music:<OFF|LOW|MEDIUM|FULL>`, the rider's music level, and
+ * `ctrl:musiccmd:<PLAY_PAUSE|NEXT|PREVIOUS>`, a music button the Ride acts on only if the Host allows;
+ * the page is told `ctrl:musiccontrol:<on|off>`),
  * and a per-link voice sequence counter. A dropped WebSocket is Reconnecting; Safari's page
  * reconnects by itself and is reported as the same link recovering.
  */
@@ -58,6 +64,9 @@ class SafariPeerGateway(
         val received = AtomicLong(0L)
         val saidGoodbye = AtomicBoolean(false)
 
+        /** This iPhone linked before in this ride: reconnecting, not a new rider. */
+        @Volatile var linkedOnce = false
+
         @Volatile
         var rttMs = 0L
 
@@ -72,7 +81,7 @@ class SafariPeerGateway(
             val text = when (control) {
                 PeerControl.ON_CALL -> "ctrl:peer_on_call"
                 PeerControl.CALL_ENDED -> "ctrl:peer_call_ended"
-                PeerControl.MUTED, PeerControl.UNMUTED -> return // the page does not show the Host's mute
+                PeerControl.MUTED, PeerControl.UNMUTED, PeerControl.AWAY, PeerControl.BACK -> return // not sent to the page
             }
             io.execute { server.sendTextControl(text) }
         }
@@ -82,6 +91,23 @@ class SafariPeerGateway(
         }
 
         override fun stats() = LinkStats(rttMs = rttMs, packetsReceived = received.get(), address = address)
+
+        /** What the page was last told about music control; null means tell it again (after it reconnects). */
+        @Volatile var toldMusicControl: Boolean? = null
+
+        /**
+         * The page gets no Roster, only `ctrl:musiccontrol:<on|off>` (whether its rider may press the
+         * group music's buttons) when that changes or the page reconnects. Older pages ignore it.
+         */
+        override fun sendRoster(roster: RosterSync) {
+            val allowed = roster.musicControlAllowed
+            if (toldMusicControl == allowed) return
+            toldMusicControl = allowed
+            io.execute {
+                val sent = server.sendTextControl(MUSIC_CONTROL_STATE_PREFIX + if (allowed) "on" else "off")
+                if (!sent && toldMusicControl == allowed) toldMusicControl = null
+            }
+        }
 
         override fun remove() {
             if (!removed.compareAndSet(false, true)) return
@@ -93,13 +119,20 @@ class SafariPeerGateway(
         }
     }
 
-    private val server = LocalWebBridgeServer(
+    private val server: LocalWebBridgeServer = LocalWebBridgeServer(
         openKeystore = openKeystore,
         keystorePassword = keystorePassword,
         loadHtmlBytes = loadHtmlBytes,
         listener = object : LocalWebBridgeServer.Listener {
             override fun onClientConnected(clientIp: String) {
                 val s = session?.takeUnless { it.removed.get() } ?: return
+                // A Two-way ride that already has its other rider turns a new iPhone away (ADR 0006).
+                if (!s.linkedOnce && !s.events.admitNewRider(LinkKind.SAFARI)) {
+                    io.execute { server.sendTextControl("ctrl:goodbye") }
+                    return
+                }
+                s.linkedOnce = true
+                s.toldMusicControl = null
                 s.sequence.set(0L)
                 s.saidGoodbye.set(false)
                 s.address = clientIp
@@ -109,7 +142,8 @@ class SafariPeerGateway(
             override fun onAudioFrame(pcmBytes: ByteArray, offset: Int, length: Int) {
                 val s = session?.takeUnless { it.removed.get() } ?: return
                 s.received.incrementAndGet()
-                s.events.onVoice(s, CodecId.PCM16_16K, s.sequence.incrementAndGet(), pcmBytes, offset, length)
+                // The page's frames carry no send time: the receive buffer makes one up from arrival.
+                s.events.onVoice(s, CodecId.PCM16_16K, s.sequence.incrementAndGet(), -1L, pcmBytes, offset, length)
             }
 
             override fun onHeartbeat(rttMs: Long?) {
@@ -126,6 +160,16 @@ class SafariPeerGateway(
                     }
                     "ctrl:muted" -> s.events.onControl(s, PeerControl.MUTED)
                     "ctrl:unmuted" -> s.events.onControl(s, PeerControl.UNMUTED)
+                    "ctrl:hidden" -> s.events.onControl(s, PeerControl.AWAY)
+                    "ctrl:visible" -> s.events.onControl(s, PeerControl.BACK)
+                    // A web page can't tell AirPods from the speaker: Safari riders count as on a headset.
+                    else -> if (message.startsWith(LOG_PREFIX)) {
+                        // The page's lifecycle log (spec section 9): into the app's log, for the first iPhone ride.
+                        log("Safari page: " + message.removePrefix(LOG_PREFIX).take(300))
+                    } else {
+                        parseMusicLevel(message)?.let { s.events.onMusicPref(s, it, onSpeaker = false) }
+                            ?: parseMusicCommand(message)?.let { s.events.onMusicCommand(s, it) }
+                    }
                 }
             }
 
@@ -163,3 +207,23 @@ class SafariPeerGateway(
         const val PING_INTERVAL_MS = 1_000L
     }
 }
+
+/** The Safari page's `ctrl:music:<LEVEL>` message, or null for anything else. */
+internal fun parseMusicLevel(message: String): MusicLevel? {
+    if (!message.startsWith(MUSIC_CONTROL_PREFIX)) return null
+    val name = message.removePrefix(MUSIC_CONTROL_PREFIX)
+    return MusicLevel.entries.firstOrNull { it.name == name }
+}
+
+/** The Safari page's `ctrl:musiccmd:<PLAY_PAUSE|NEXT|PREVIOUS>` message (a rider's music button), or null. */
+internal fun parseMusicCommand(message: String): MusicCommand? {
+    if (!message.startsWith(MUSIC_COMMAND_PREFIX)) return null
+    return MusicCommand.fromName(message.removePrefix(MUSIC_COMMAND_PREFIX))
+}
+
+private const val MUSIC_CONTROL_PREFIX = "ctrl:music:"
+private const val MUSIC_COMMAND_PREFIX = "ctrl:musiccmd:"
+
+/** Host → page: `ctrl:musiccontrol:on` or `ctrl:musiccontrol:off`. */
+internal const val MUSIC_CONTROL_STATE_PREFIX = "ctrl:musiccontrol:"
+private const val LOG_PREFIX = "ctrl:log:"

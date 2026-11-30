@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Host's Invite sheet in a Group ride (spec 8.4, ticket 03). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:paddingHorizontal="20dp"
+    android:paddingBottom="24dp">
+
+    <com.google.android.material.bottomsheet.BottomSheetDragHandleView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/invite_title"
+        android:textAppearance="@style/TextAppearance.RiderLink.Headline" />
+
+    <com.google.android.material.button.MaterialButtonToggleGroup
+        android:id="@+id/toggleInviteTab"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        app:checkedButton="@+id/btnInviteAndroid"
+        app:selectionRequired="true"
+        app:singleSelection="true">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnInviteAndroid"
+            style="@style/Widget.RiderLink.Button.Segment"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:text="@string/invite_tab_android" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnInviteIphone"
+            style="@style/Widget.RiderLink.Button.Segment"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:text="@string/invite_tab_iphone" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnInviteCode"
+            style="@style/Widget.RiderLink.Button.Segment"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:text="@string/invite_tab_code" />
+    </com.google.android.material.button.MaterialButtonToggleGroup>
+
+    <FrameLayout
+        android:id="@+id/frameInviteQr"
+        android:layout_width="240dp"
+        android:layout_height="240dp"
+        android:layout_marginTop="18dp"
+        android:background="@drawable/bg_qr_frame"
+        android:padding="16dp">
+
+        <ImageView
+            android:id="@+id/imgInviteQr"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/invite_title"
+            android:scaleType="fitCenter" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/txtInviteCode"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:fontFamily="monospace"
+        android:letterSpacing="0.2"
+        android:textColor="@color/signal_amber"
+        android:textSize="64sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/txtInviteCaption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center_horizontal"
+        android:textAppearance="@style/TextAppearance.RiderLink.Body" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnInviteStep"
+        style="@style/Widget.RiderLink.Button.Text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnInviteClose"
+        style="@style/Widget.RiderLink.Button.Secondary"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="12dp"
+        android:text="@string/close_label" />
+</LinearLayout>

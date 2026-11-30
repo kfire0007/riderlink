@@ -7,6 +7,8 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.riderlink.intercom.audio.OpusSelfCheck
+import com.riderlink.intercom.audio.SileroSpeechModel
+import com.riderlink.intercom.music.HostMusicPlayer
 import com.riderlink.intercom.ride.Ride
 import com.riderlink.intercom.ride.adapters.AndroidHotspotFormer
 import com.riderlink.intercom.ride.adapters.AndroidSharedWifi
@@ -16,6 +18,7 @@ import com.riderlink.intercom.ride.adapters.SafariPeerGateway
 import com.riderlink.intercom.ride.adapters.UdpHostDialer
 import com.riderlink.intercom.ride.adapters.UdpGroupGateway
 import com.riderlink.intercom.service.IntercomForegroundService
+import com.riderlink.intercom.service.MusicMediaSession
 import com.riderlink.intercom.service.SessionLockManager
 import com.riderlink.intercom.voice.RideVoice
 import kotlinx.coroutines.CoroutineScope
@@ -43,9 +46,13 @@ class RiderLinkApp : Application() {
         private set
     lateinit var profile: RiderProfile
         private set
+    lateinit var music: HostMusicPlayer
+        private set
 
     override fun onCreate() {
         super.onCreate()
+        AppLog.init(this)
+        com.riderlink.intercom.ui.SunMode.apply(this)
         profile = RiderProfile(this)
         val io = Executors.newSingleThreadExecutor { r ->
             Thread(r, "RiderLink-Ride-IO").apply { isDaemon = true }
@@ -55,31 +62,51 @@ class RiderLinkApp : Application() {
             hotspotFormer = AndroidHotspotFormer(this, appScope),
             wifiJoiner = AndroidWifiJoiner(this),
             sharedWifi = AndroidSharedWifi(this),
-            androidGateway = UdpGroupGateway(io, log = { Log.i(TAG, it) }),
+            androidGateway = UdpGroupGateway(io, log = { AppLog.i(it) }),
             safariGateway = SafariPeerGateway(
                 openKeystore = { resources.openRawResource(R.raw.riderlink_local) },
                 keystorePassword = "riderlink",
                 loadHtmlBytes = { assets.open("web/index.html").use { it.readBytes() } },
-                log = { Log.w(TAG, it) }
+                log = { AppLog.i(it) }
             ),
             hostDialer = UdpHostDialer(io, identity = { profile.joinRequest() }),
-            voiceReceiver = { link, codecId, sequence, bytes, offset, length ->
-                voice.onVoice(link, codecId, sequence, bytes, offset, length)
+            voiceReceiver = { link, codecId, sequence, senderTimeMs, bytes, offset, length ->
+                voice.onVoice(link, codecId, sequence, senderTimeMs, bytes, offset, length)
             },
             hostRiderName = { profile.displayName },
-            log = { Log.i(TAG, it) }
+            log = { AppLog.i(it) }
         )
-        voice = RideVoice(this, ride, appScope)
+        music = HostMusicPlayer(this, log = { AppLog.w(it) }) // into files/app.log: vivo hides logcat
+        voice = RideVoice(this, ride, music, profile, appScope)
         locks = SessionLockManager(this)
+        MusicMediaSession(this, ride.state, music, appScope).start() // lock-screen controls for the Host's music
+        loadSpeechModel()
         keepForegroundWhileRiding()
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) logOpusCost()
+    }
+
+    /**
+     * Loads Silero VAD (docs/adr/0004) off the main thread; until it's ready, or if it can't load on
+     * this phone, the speech detector uses its pitch rules.
+     */
+    private fun loadSpeechModel() {
+        Thread({
+            val started = System.nanoTime()
+            runCatching { SileroSpeechModel(assets.open(SileroSpeechModel.ASSET_PATH).use { it.readBytes() }) }
+                .onSuccess { model ->
+                    voice.useSpeechModel(model)
+                    Log.i(TAG, "Speech model ready in ${(System.nanoTime() - started) / 1_000_000} ms")
+                }
+                .onFailure { Log.w(TAG, "Speech model unavailable, using the pitch rules: ${it.message}") }
+        }, "RiderLink-SpeechModel").start()
     }
 
     /** Debug builds: time Opus on this phone once, off the main thread, for field checks. */
     private fun logOpusCost() {
         Thread({
             val r = OpusSelfCheck.run()
-            Log.i(TAG, "Opus on this device: encode ${"%.0f".format(r.encodeMicros)} us, " +
+            val impl = if (com.riderlink.intercom.audio.OpusCodec().isNative) "libopus" else "Concentus"
+            Log.i(TAG, "Opus ($impl) on this device: encode ${"%.0f".format(r.encodeMicros)} us, " +
                 "decode ${"%.0f".format(r.decodeMicros)} us, ${r.averageBytes} B/frame; " +
                 "~${r.encodesPerFrameBudget()} encodes fit in half a 20 ms frame")
         }, "RiderLink-OpusCheck").apply {

@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_status_pill"
+    android:background="@drawable/bg_card"
     android:orientation="vertical"
     android:padding="14dp">
 
@@ -160,6 +160,44 @@
                 android:textSize="14sp" />
         </LinearLayout>
     </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/diag_mic"
+            android:textColor="@color/ink_slate"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/txtDiagMic"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFeatureSettings="tnum"
+            android:textColor="@color/ink_white"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/switchRideRecorder"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:text="@string/ride_recorder_switch"
+        android:textColor="@color/ink_white"
+        android:textSize="14sp" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnShareRideLog"
+        style="@style/Widget.RiderLink.Button.Secondary"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:text="@string/share_ride_log" />
 
     <TextView
         android:id="@+id/txtDiagBattery"

@@ -1,6 +1,6 @@
 package com.riderlink.intercom.service
 
-import com.riderlink.intercom.audio.NoiseGateProcessor
+import com.riderlink.intercom.audio.MicSensitivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,7 +14,8 @@ data class TalkControlState(
     val mode: TalkMode = TalkMode.HANDS_FREE,
     val isMuted: Boolean = false,
     val isPttTransmitting: Boolean = false,
-    val micGateThresholdRms: Int = NoiseGateProcessor.DEFAULT_THRESHOLD_RMS,
+    /** How easily this rider's voice counts as speaking (docs/adr/0004); remembered across rides. */
+    val micSensitivity: MicSensitivity = MicSensitivity.DEFAULT,
     val isLocalCallPaused: Boolean = false,
     val isPeerOnCall: Boolean = false
 )
@@ -22,8 +23,8 @@ data class TalkControlState(
 /**
  * Pure Kotlin state controller for Hands-Free (default) and Push-to-Talk modes.
  */
-class TalkModeController {
-    private val _state = MutableStateFlow(TalkControlState())
+class TalkModeController(micSensitivity: MicSensitivity = MicSensitivity.DEFAULT) {
+    private val _state = MutableStateFlow(TalkControlState(micSensitivity = micSensitivity))
     val state: StateFlow<TalkControlState> = _state.asStateFlow()
 
     fun shouldTransmitMic(): Boolean {
@@ -60,8 +61,8 @@ class TalkModeController {
         return next
     }
 
-    fun setMicGateThreshold(rms: Int) {
-        _state.value = _state.value.copy(micGateThresholdRms = rms.coerceAtLeast(0))
+    fun setMicSensitivity(sensitivity: MicSensitivity) {
+        _state.value = _state.value.copy(micSensitivity = sensitivity)
     }
 
     fun setLocalCallPaused(paused: Boolean) {
@@ -72,7 +73,8 @@ class TalkModeController {
         _state.value = _state.value.copy(isPeerOnCall = onCall)
     }
 
+    /** Back to a fresh ride's state; the rider's Mic sensitivity stays. */
     fun reset() {
-        _state.value = TalkControlState()
+        _state.value = TalkControlState(micSensitivity = _state.value.micSensitivity)
     }
 }

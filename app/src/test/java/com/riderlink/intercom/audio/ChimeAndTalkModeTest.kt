@@ -2,6 +2,7 @@ package com.riderlink.intercom.audio
 
 import com.riderlink.intercom.service.TalkMode
 import com.riderlink.intercom.service.TalkModeController
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,6 +34,15 @@ class ChimeAndTalkModeTest {
         val finalSilence = ShortArray(AudioConfig.SAMPLES_PER_FRAME)
         player.mixInto(finalSilence, AudioConfig.SAMPLES_PER_FRAME)
         assertTrue(finalSilence.all { it == 0.toShort() })
+    }
+
+    @Test
+    fun aNewRideKeepsTheRidersMicSensitivity() {
+        val ctrl = TalkModeController(com.riderlink.intercom.audio.MicSensitivity.HIGH)
+        ctrl.toggleMute()
+        ctrl.reset()
+        assertEquals(com.riderlink.intercom.audio.MicSensitivity.HIGH, ctrl.state.value.micSensitivity)
+        assertEquals(false, ctrl.state.value.isMuted)
     }
 
     @Test

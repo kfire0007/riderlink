@@ -12,7 +12,10 @@ enum class ChimeType {
     UNMUTED,
     PTT_DOWN,
     PTT_UP,
-    PEER_ON_CALL
+    PEER_ON_CALL,
+
+    /** A ride-log marker was dropped (ride logger). */
+    MARKER
 }
 
 /**
@@ -37,6 +40,7 @@ object ChimeSynthesizer {
             silence(40),
             tone(520.0, 40)
         )
+        ChimeType.MARKER -> concat(tone(1175.0, 40), silence(30), tone(1175.0, 40))
     }
 
     private fun tone(freqHz: Double, durationMs: Int): ShortArray {

@@ -8,6 +8,18 @@ import org.junit.Test
 class RosterMessagesTest {
 
     @Test
+    fun aLongSongTitleIsCutWithAnEllipsis_andAShortOneIsSentWhole() {
+        val long = "Queen - Another One Bites The Dust (Remastered 2011)"
+        val sent = RosterSync.decode(RosterSync(1, emptyList(), long).encode().let { it }, 0, RosterSync(1, emptyList(), long).encode().size)!!
+        assertTrue(sent.nowPlaying!!.endsWith("…"))
+        assertTrue(sent.nowPlaying!!.toByteArray(Charsets.UTF_8).size <= RosterSync.MAX_TITLE_BYTES)
+        assertTrue(long.startsWith(sent.nowPlaying!!.dropLast(1)))
+
+        val short = "Queen - Under Pressure"
+        assertEquals(short, RosterSync.decode(RosterSync(1, emptyList(), short).encode(), 0, RosterSync(1, emptyList(), short).encode().size)!!.nowPlaying)
+    }
+
+    @Test
     fun rosterRoundTrips() {
         val roster = RosterSync(
             version = 4,
@@ -33,7 +45,18 @@ class RosterMessagesTest {
     @Test
     fun truncatedRosterIsRejected() {
         val bytes = RosterSync(1, listOf(RosterEntry(1, "Ana", 1))).encode()
-        assertNull(RosterSync.decode(bytes, 0, bytes.size - 1))
+        // Cut into the entry's name, not just the optional title and host-flags bytes.
+        assertNull(RosterSync.decode(bytes, 0, bytes.size - 3))
+    }
+
+    @Test
+    fun nowPlayingRidesAlongAtTheEnd_andAnOldRosterStillDecodes() {
+        val withMusic = RosterSync(2, listOf(RosterEntry(0, "Kenneth", RosterEntry.HOST)), nowPlaying = "Highway Song")
+        val bytes = withMusic.encode()
+        assertEquals(withMusic, RosterSync.decode(bytes, 0, bytes.size))
+
+        val old = bytes.copyOf(bytes.size - 1 - "Highway Song".length) // a v0.2 Host sends no title
+        assertEquals(null, RosterSync.decode(old, 0, old.size)!!.nowPlaying)
     }
 
     @Test

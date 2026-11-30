@@ -248,7 +248,7 @@ class UdpGroupGatewayTest {
             controls += link to control
         }
 
-        override fun onVoice(link: PeerLink, codecId: Byte, sequence: Long, bytes: ByteArray, offset: Int, length: Int) {
+        override fun onVoice(link: PeerLink, codecId: Byte, sequence: Long, senderTimeMs: Long, bytes: ByteArray, offset: Int, length: Int) {
             voice += link to bytes.copyOfRange(offset, offset + length)
         }
     }
