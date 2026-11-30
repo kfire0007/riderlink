@@ -209,7 +209,7 @@
     <string name="source_code_url" translatable="false">https://github.com/kfire0007/riderlink</string>
     <string name="settings_licences_value">The libraries RiderLink is built on</string>
     <string name="settings_section_privacy">Privacy</string>
-    <string name="settings_privacy_note">No accounts and no analytics. Your voice travels only between the phones on your ride, over your own Wi-Fi or hotspot. Nothing is recorded or stored. Your rider name stays on this phone and is shown only to your group.</string>
+    <string name="settings_privacy_note">No accounts and no analytics. Your voice travels only between the phones on your ride, over your own Wi-Fi or hotspot. Your rider name stays on this phone and is shown only to your group.\n\nThe ride recorder saves your mic, what you heard and connection logs from your last 3 rides, in storage only RiderLink can read, to help fix problems. It is always on in test builds; otherwise it runs only when you switch it on in Diagnostics. Your group sees when you are recording. Nothing leaves this phone unless you tap Share last ride log.</string>
     <string name="settings_copyright" translatable="false">© 2026 KENECHIRO</string>
     <string name="no_browser">No browser found to open the link.</string>
     <string name="licences_title">Open-source licences</string>
