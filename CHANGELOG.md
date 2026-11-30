@@ -3,6 +3,8 @@
 All notable changes to **RiderLink** are documented here.
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-11-30
 ### Added (Phase 2 Milestone 3: group music)
 - **Group music:**
   - The Host can add songs, or a whole folder, from its phone ("Add music" on the ride screen) and play them to the whole group, with previous, play/pause and next. Any format the phone plays works (MP3, M4A/AAC, FLAC, OGG, WAV).
@@ -21,12 +23,32 @@ All notable changes to **RiderLink** are documented here.
 ### Changed (speech detection, [ADR 0004](docs/adr/0004-speech-detection-on-each-sender.md))
 - **Only speech is sent.** Each phone, and the Safari page, now runs a speech detector instead of the old noise gate. Room noise, fans, breathing, rustling, taps and wind no longer reach the other riders, no longer duck the music, and no longer show you as "speaking".
 - **Mic sensitivity (Low / Normal / High) replaces the Wind gate slider.** It's remembered on each phone and shown in Push-to-talk mode too.
-- Android's noise suppressor is switched on where the phone has it.
+- The phone's own echo canceller, noise suppressor and automatic gain are switched off for the intercom mic, and RiderLink sets the level itself, so quiet background noise is no longer boosted into the mix.
 - Voice reaches the others 60 ms later than before, so that the first syllable of a sentence isn't cut off.
 - Taps and handling on the earbuds no longer count as speech. On phones a small speech model (Silero VAD v6.2.3, MIT, on ONNX Runtime 1.31.1) makes the final call; without it, a sound must hold one pitch for 60 ms, as a vowel does. The APK grows by about 15 MB, and keeps only the 64-bit ARM library.
 - A phone playing through its speaker no longer ducks the music: its mic hears the music itself. Peers tell the Host in a third `MUSIC_PREF` byte.
 - The diagnostics drawer shows your mic's noise floor, voice level and whether it counts as speaking.
 - Riders still on v0.2 keep the old gate until they update.
+
+### Added (since the first v0.3.0 road test)
+- **Two-way and Group rides ([ADR 0006](docs/adr/0006-two-way-and-group-rides.md)):** the Host picks Two-way (rider and pillion, or one more bike) or Group (3 or more). A Two-way ride tunes the voice for two people and turns a third phone away; the Host of a Group ride can invite another rider mid-ride.
+- **Music queue and library:** a queue you can reorder, the phone's music library (songs, albums, artists, playlists), shuffle and repeat, lock-screen and notification controls, and an option to let riders play, pause and skip.
+- **A new ride screen** for a glance on the handlebars, **Sun mode** (high contrast for daylight), **Pocket mode** (touch and hold to wake), a ride settings sheet, and a first-run guide.
+- **Settings and About:** rider name, background battery, version, source code, open-source licences and a privacy note. RiderLink is now licensed under the **GPL-3.0**.
+- **Ride recorder (for testing):** records each ride's mic, what was played and connection logs for the last 3 rides, in storage only RiderLink can read. Always on in test builds; otherwise only with the Diagnostics switch. "Share last ride log" on Home sends the newest one.
+- A new launcher icon with a themed-icon layer for Android 13+, and a "Made by KENECHIRO" footer.
+
+### Changed
+- **Opus runs on libopus through the NDK**, about 20 times faster than Concentus, and the Host encodes one stream per rider on worker threads ([ADR 0005](docs/adr/0005-host-encodes-one-stream-per-rider.md)).
+- **Lost packets are repaired** with Opus FEC and concealment instead of repeating the last frame.
+- The iPhone Safari page plays with the same buffer rules as the app, levels what it sends, comes back by itself after the iPhone locks, and shows as Away on the Host meanwhile.
+- A sleeker cockpit look on every screen, with even spacing and buttons that fit.
+
+### Fixed
+- **The intercom records from the headset's mic, not the phone's,** also when earbuds connect mid-ride, without freezing the screen. The ride screen warns when the phone's mic is still in use.
+- The Host's own mic reaches the mix through a small queue, so no frames are lost.
+- If Android shuts the hotspot down, the Host restarts it and the other rider is offered a rescan.
+- Joining says what to do when the phone can't find the Host.
 
 ## [0.2.0] - 2026-11-28
 ### Added (Phase 2 Milestone 1: group intercom)
