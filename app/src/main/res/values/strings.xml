@@ -101,4 +101,6 @@
     <string name="warn_you_are_host_muted">The rider muted you, so the group cannot hear you.</string>
     <string name="warn_group_crowded">%1$d phones on one Wi-Fi: it may get crowded.</string>
     <string name="toast_removed_by_host">The rider removed you from the group.</string>
+    <string name="made_by">Made by</string>
+    <string name="made_by_kenechiro_description">Made by KENECHIRO</string>
 </resources>
