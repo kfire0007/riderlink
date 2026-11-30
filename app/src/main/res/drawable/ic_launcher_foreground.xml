@@ -1,13 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- RiderLink launcher mark "Meet": one arc per rider (rider and pillion) bowing toward
+     a shared centre dot where their voices meet. 108dp canvas, mark kept inside the
+     66dp safe zone (max extent 29dp from centre). Source: riderlink-icon-b-foreground.svg -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Rider arc (left) -->
     <path
-        android:fillColor="#FF9F0A"
-        android:pathData="M54,24a30,30 0 1,0 0,60a30,30 0 1,0 0,-60zm0,14a16,16 0 1,1 0,32a16,16 0 1,1 0,-32z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="9"
+        android:strokeLineCap="round"
+        android:pathData="M38.15,37.93 A25,25 0 0,1 38.15,70.07" />
+    <!-- Pillion arc (right) -->
     <path
-        android:fillColor="#30D158"
-        android:pathData="M54,44a10,10 0 1,0 0,20a10,10 0 1,0 0,-20z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="9"
+        android:strokeLineCap="round"
+        android:pathData="M69.85,70.07 A25,25 0 0,1 69.85,37.93" />
+    <!-- Shared centre dot -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M48.5,54 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
 </vector>
