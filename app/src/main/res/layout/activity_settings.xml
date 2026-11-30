@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/scrollRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/cockpit_black"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="24dp">
+
+        <include
+            android:id="@+id/topBar"
+            layout="@layout/view_top_bar" />
+
+        <!-- Rider -->
+        <TextView
+            style="@style/RiderLink.SectionLabel"
+            android:text="@string/settings_section_rider" />
+
+        <LinearLayout style="@style/RiderLink.Card">
+
+            <LinearLayout
+                android:id="@+id/rowRiderName"
+                style="@style/RiderLink.Row.Tappable">
+
+                <LinearLayout style="@style/RiderLink.RowText">
+
+                    <TextView
+                        style="@style/RiderLink.RowTitle"
+                        android:text="@string/settings_rider_name" />
+
+                    <TextView
+                        android:id="@+id/txtRiderNameValue"
+                        style="@style/RiderLink.RowValue" />
+                </LinearLayout>
+
+                <ImageView style="@style/RiderLink.Chevron" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/rowBattery"
+                style="@style/RiderLink.Row.Tappable">
+
+                <LinearLayout style="@style/RiderLink.RowText">
+
+                    <TextView
+                        style="@style/RiderLink.RowTitle"
+                        android:text="@string/settings_battery" />
+
+                    <TextView
+                        android:id="@+id/txtBatteryValue"
+                        style="@style/RiderLink.RowValue" />
+                </LinearLayout>
+
+                <ImageView style="@style/RiderLink.Chevron" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- About -->
+        <TextView
+            style="@style/RiderLink.SectionLabel"
+            android:text="@string/settings_section_about" />
+
+        <LinearLayout style="@style/RiderLink.Card">
+
+            <LinearLayout
+                android:id="@+id/rowVersion"
+                style="@style/RiderLink.Row"
+                android:focusable="true">
+
+                <LinearLayout style="@style/RiderLink.RowText">
+
+                    <TextView
+                        style="@style/RiderLink.RowTitle"
+                        android:text="@string/settings_version" />
+
+                    <TextView
+                        android:id="@+id/txtVersionValue"
+                        style="@style/RiderLink.RowValue" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/rowSource"
+                style="@style/RiderLink.Row.Tappable">
+
+                <LinearLayout style="@style/RiderLink.RowText">
+
+                    <TextView
+                        style="@style/RiderLink.RowTitle"
+                        android:text="@string/settings_source_code" />
+
+                    <TextView
+                        style="@style/RiderLink.RowValue"
+                        android:text="@string/settings_source_code_value" />
+                </LinearLayout>
+
+                <ImageView style="@style/RiderLink.Chevron" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/rowLicences"
+                style="@style/RiderLink.Row.Tappable">
+
+                <LinearLayout style="@style/RiderLink.RowText">
+
+                    <TextView
+                        style="@style/RiderLink.RowTitle"
+                        android:text="@string/licences_title" />
+
+                    <TextView
+                        style="@style/RiderLink.RowValue"
+                        android:text="@string/settings_licences_value" />
+                </LinearLayout>
+
+                <ImageView style="@style/RiderLink.Chevron" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Privacy -->
+        <TextView
+            style="@style/RiderLink.SectionLabel"
+            android:text="@string/settings_section_privacy" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_status_pill"
+            android:lineSpacingExtra="3dp"
+            android:padding="16dp"
+            android:text="@string/settings_privacy_note"
+            android:textColor="@color/ink_white"
+            android:textSize="15sp" />
+
+        <!-- Pushes the credit to the bottom on tall screens. -->
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:minHeight="32dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:text="@string/settings_copyright"
+            android:textColor="@color/ink_slate"
+            android:textSize="13sp" />
+
+        <include
+            android:id="@+id/rowMadeBy"
+            layout="@layout/view_made_by"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="10dp" />
+    </LinearLayout>
+</ScrollView>

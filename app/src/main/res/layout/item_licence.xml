@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/RiderLink.Row.Tappable">
+
+    <LinearLayout style="@style/RiderLink.RowText">
+
+        <TextView
+            android:id="@+id/txtLibrary"
+            style="@style/RiderLink.RowTitle" />
+
+        <TextView
+            android:id="@+id/txtLicence"
+            style="@style/RiderLink.RowValue" />
+    </LinearLayout>
+
+    <ImageView style="@style/RiderLink.Chevron" />
+</LinearLayout>

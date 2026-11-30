@@ -2,10 +2,6 @@ package com.riderlink.intercom.ui
 
 import android.content.Intent
 import android.os.Bundle
-import android.text.InputFilter
-import android.widget.EditText
-import android.widget.FrameLayout
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.riderlink.intercom.R
@@ -31,9 +27,12 @@ class HomeActivity : AppCompatActivity() {
         binding.btnJoinPlate.setOnClickListener {
             withRiderName { openPairScreen(RideRole.PEER) }
         }
-        binding.txtRiderName.setOnClickListener { askRiderName(then = null) }
+        binding.txtRiderName.setOnClickListener { showRiderNameDialog(onSaved = ::renderRiderName) }
         binding.barBatteryReadiness.setOnClickListener {
             showBatteryChecklistDialog()
+        }
+        binding.btnSettings.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
         }
     }
 
@@ -49,32 +48,10 @@ class HomeActivity : AppCompatActivity() {
 
     /** Asks for a Rider name once, the first time a rider picks a role; then carries on. */
     private fun withRiderName(then: () -> Unit) {
-        if (profile.hasChosenName) then() else askRiderName(then)
-    }
-
-    private fun askRiderName(then: (() -> Unit)?) {
-        val input = EditText(this).apply {
-            setText(profile.displayName)
-            setSelection(text.length)
-            isSingleLine = true
-            filters = arrayOf(InputFilter.LengthFilter(MAX_NAME_CHARS))
+        if (profile.hasChosenName) then() else showRiderNameDialog {
+            renderRiderName()
+            then()
         }
-        val padding = (20 * resources.displayMetrics.density).toInt()
-        val container = FrameLayout(this).apply {
-            setPadding(padding, padding / 2, padding, 0)
-            addView(input)
-        }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.rider_name_dialog_title)
-            .setMessage(R.string.rider_name_dialog_message)
-            .setView(container)
-            .setPositiveButton(R.string.rider_name_save) { _, _ ->
-                profile.displayName = input.text.toString().trim().ifBlank { profile.displayName }
-                renderRiderName()
-                then?.invoke()
-            }
-            .setNegativeButton(R.string.close_label, null)
-            .show()
     }
 
     private fun openPairScreen(role: RideRole) {
@@ -101,34 +78,4 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun showBatteryChecklistDialog() {
-        val advice = BatteryOptimizationHelper.getAdvice(this)
-        val message = buildString {
-            append(advice.manufacturerLabel)
-            append("\n\n")
-            advice.steps.forEachIndexed { index, step ->
-                append("${index + 1}. $step\n")
-            }
-        }.trim()
-
-        AlertDialog.Builder(this)
-            .setTitle(R.string.battery_dialog_title)
-            .setMessage(message)
-            .setPositiveButton(R.string.battery_allow_unrestricted) { _, _ ->
-                runCatching {
-                    startActivity(BatteryOptimizationHelper.createRequestExemptionIntent(this))
-                }.onFailure {
-                    startActivity(BatteryOptimizationHelper.createAppSettingsIntent(this))
-                }
-            }
-            .setNeutralButton(R.string.battery_open_app_info) { _, _ ->
-                startActivity(BatteryOptimizationHelper.createAppSettingsIntent(this))
-            }
-            .setNegativeButton(R.string.close_label, null)
-            .show()
-    }
-
-    private companion object {
-        const val MAX_NAME_CHARS = 24
-    }
 }
