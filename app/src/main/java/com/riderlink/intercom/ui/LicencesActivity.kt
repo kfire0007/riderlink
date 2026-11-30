@@ -26,7 +26,10 @@ class LicencesActivity : AppCompatActivity() {
     private val entries = listOf(
         Entry("RiderLink", "© 2026 KENECHIRO", GPL_3, R.raw.licence_gpl_3_0),
         Entry("Concentus (Opus codec)", "Xiph.Org Foundation and contributors", "BSD-3-Clause", R.raw.licence_concentus),
-        Entry("AndroidX Core, AppCompat, ConstraintLayout, Lifecycle", "The Android Open Source Project", APACHE_2, R.raw.licence_apache_2_0),
+        Entry("libopus (native Opus codec)", "Xiph.Org, Skype Limited and contributors", "BSD-3-Clause", R.raw.licence_libopus),
+        Entry("Silero VAD (speech detection model)", "Silero Team", MIT, R.raw.licence_silero_vad),
+        Entry("ONNX Runtime", "Microsoft Corporation", MIT, R.raw.licence_onnxruntime),
+        Entry("AndroidX Core, AppCompat, ConstraintLayout, Lifecycle, RecyclerView", "The Android Open Source Project", APACHE_2, R.raw.licence_apache_2_0),
         Entry("Material Components for Android", "Google", APACHE_2, R.raw.licence_apache_2_0),
         Entry("Kotlin and kotlinx.coroutines", "JetBrains", APACHE_2, R.raw.licence_apache_2_0),
         Entry("ZXing", "ZXing authors", APACHE_2, R.raw.licence_apache_2_0),
@@ -70,5 +73,6 @@ class LicencesActivity : AppCompatActivity() {
     private companion object {
         const val APACHE_2 = "Apache-2.0"
         const val GPL_3 = "GPL-3.0"
+        const val MIT = "MIT"
     }
 }
