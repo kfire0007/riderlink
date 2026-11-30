@@ -81,6 +81,16 @@
             android:screenOrientation="portrait" />
 
         <activity
+            android:name=".ui.SettingsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".ui.LicencesActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
             android:name=".ui.OnboardingActivity"
             android:exported="false"
             android:screenOrientation="portrait"

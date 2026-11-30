@@ -117,3 +117,11 @@ Requires JDK 17 and Android SDK (`compileSdk = 35`, `minSdk = 29`).
 # Build debug & release APKs
 .\gradlew.bat assembleDebug assembleRelease
 ```
+
+## Licence
+
+Copyright © 2026 KENECHIRO.
+
+RiderLink is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It comes with no warranty. See [LICENSE](LICENSE) for the full text.
+
+The open-source libraries RiderLink uses, and their licences, are listed in the app under **Settings → Open-source licences**.
