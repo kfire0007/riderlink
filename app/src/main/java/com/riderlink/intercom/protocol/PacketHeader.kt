@@ -39,6 +39,16 @@ object ControlCode {
 
     /** Host → one Peer, no payload: you were removed from this ride. */
     const val HOST_KICK_PEER: Byte = 0x14
+
+    /** Peer → Host, payload `[muted:1][volume0to100:1]`: how loud this rider wants the group music. */
+    const val MUSIC_PREF: Byte = 0x15
+
+    /**
+     * Peer → Host, payload [MusicCommand] `[command:1]`: Play/Pause, Next or Previous on the Host's
+     * group music. Acted on only while the Host lets riders control the music (a Roster flag); old
+     * Hosts ignore it. (0x13 is HOST_MUTE_PEER in the Phase 2 spec, so the next free code is 0x16.)
+     */
+    const val MUSIC_CMD: Byte = 0x16
 }
 
 object CodecId {

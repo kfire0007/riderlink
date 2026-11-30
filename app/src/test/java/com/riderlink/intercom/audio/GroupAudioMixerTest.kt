@@ -71,6 +71,54 @@ class GroupAudioMixerTest {
         assertEquals(0, sends)
     }
 
+    /** Runs [ticks] mix ticks and returns the Host-mic value each rider "ben" heard (0 when none). */
+    private fun hostMicHeard(ticks: Int, feed: (tick: Int) -> Unit): List<Int> = List(ticks) { t ->
+        feed(t)
+        var heard = 0
+        mixer.tick(listOf("ben"), hostOut) { r, pcm, _ -> if (r == "ben") heard = pcm[0].toInt() }
+        heard
+    }
+
+    @Test
+    fun aHostMicThatHandsFramesOverInPairs_losesNone() {
+        // Two frames every 40 ms (the vivo with the Q7), numbered 1, 2, 3, ...; ticks every 20 ms.
+        var next = 1
+        val heard = hostMicHeard(20) { t ->
+            if (t % 2 == 0 && next < 20) repeat(2) { mixer.submitHostMic(ShortArray(n) { next.toShort() }); next++ }
+        }.filter { it != 0 }
+        assertEquals((1 until next).toList(), heard)
+        assertEquals(0L, mixer.debugMicOverwritten)
+    }
+
+    @Test
+    fun aSteadyHostMic_playsEveryFrameOnTime() {
+        var next = 1
+        val heard = hostMicHeard(10) { mixer.submitHostMic(ShortArray(n) { next.toShort() }); next++ }
+        assertEquals((1..10).toList(), heard)
+    }
+
+    @Test
+    fun notSpeaking_leavesQueuedFramesToPlay() {
+        mixer.submitHostMic(ShortArray(n) { 1 })
+        mixer.submitHostMic(ShortArray(n) { 2 })
+        mixer.submitHostMic(null) // the detector says the talkspurt is over
+        assertEquals(listOf(1, 2, 0), hostMicHeard(3) {})
+    }
+
+    @Test
+    fun aFullMicQueue_dropsTheOldestFrame() {
+        for (v in 1..(GroupAudioMixer.MIC_QUEUE_FRAMES + 2)) mixer.submitHostMic(ShortArray(n) { v.toShort() })
+        assertEquals(2L, mixer.debugMicOverwritten)
+        assertEquals(listOf(3, 4, 5, 6, 0), hostMicHeard(5) {})
+    }
+
+    @Test
+    fun resetEmptiesTheMicQueue() {
+        mixer.submitHostMic(ShortArray(n) { 9 })
+        mixer.reset()
+        assertEquals(listOf(0), hostMicHeard(1) {})
+    }
+
     @Test
     fun aMicFrameIsUsedOnce() {
         mixer.submitHostMic(ShortArray(n) { 700 })
@@ -108,7 +156,7 @@ class GroupAudioMixerTest {
         val shared = HashMap<String, Boolean>()
         repeat(5) {
             mixer.submitHostMic(ShortArray(n) { 500 })
-            mixer.tick(listOf("ana", "ben", "cai"), hostOut) { r, _, isShared -> shared[r] = isShared }
+            mixer.tick(listOf("ana", "ben", "cai"), hostOut) { r, _, key -> shared[r] = key != GroupAudioMixer.OWN_MIX }
         }
 
         assertEquals(mapOf("ana" to false, "ben" to true, "cai" to true), shared)
@@ -140,11 +188,144 @@ class GroupAudioMixerTest {
         assertTrue(host)
         assertEquals(setOf("ana"), riders)
 
-        // The jitter buffer fades a talker out over a few frames (PLC); those still count as speaking.
-        repeat(GroupAudioMixer.SPEAKING_HOLD_TICKS + JitterBuffer.MAX_PLC_FADE_FRAMES + 2) {
+        // The jitter buffer conceals a few frames after a talker stops, waiting for more.
+        repeat(GroupAudioMixer.SPEAKING_HOLD_TICKS + JitterBuffer.MAX_CONCEAL_FRAMES + 2) {
             mixer.tick(listOf("ana", "ben"), hostOut) { _, _, _ -> }
         }
         assertEquals(false to emptySet<String>(), mixer.recentTalkers())
+    }
+
+    // --- Group music ------------------------------------------------------------------------
+
+    private fun music(value: Int, host: com.riderlink.intercom.music.MusicLevel = com.riderlink.intercom.music.MusicLevel.FULL,
+                      levels: Map<String, com.riderlink.intercom.music.MusicLevel> = emptyMap()) =
+        GroupAudioMixer.MusicInput<String>(ShortArray(n) { value.toShort() }, host) { levels[it] ?: com.riderlink.intercom.music.MusicLevel.FULL }
+
+    @Test
+    fun musicReachesEveryRiderAtTheirLevel_andTheHostToo() {
+        val levels = mapOf("ana" to com.riderlink.intercom.music.MusicLevel.FULL, "ben" to com.riderlink.intercom.music.MusicLevel.LOW,
+            "cai" to com.riderlink.intercom.music.MusicLevel.OFF)
+        val sent = HashMap<String, Pair<Int, Int>>()
+        mixer.tick(listOf("ana", "ben", "cai"), hostOut, music = music(10_000, levels = levels)) { r, pcm, key -> sent[r] = pcm[0].toInt() to key }
+
+        val full = (10_000 * GroupAudioMixer.MUSIC_BASE_GAIN).toInt()
+        assertEquals(full, sent["ana"]!!.first)
+        assertEquals((full * 0.3f).toDouble(), sent["ben"]!!.first.toDouble(), 1.0)
+        assertFalse("music OFF and nobody talking: nothing to send", "cai" in sent)
+        assertEquals(full, hostOut[0].toInt())
+        assertEquals(setOf(com.riderlink.intercom.music.MusicLevel.FULL.ordinal, com.riderlink.intercom.music.MusicLevel.LOW.ordinal),
+            sent.values.map { it.second }.toSet())
+    }
+
+    @Test
+    fun musicDucksWhileSomeoneTalks() {
+        talk("ana", 1000)
+        var benHears = 0
+        repeat(5) { // Ana's 6 frames are still playing; the ducker reached its floor after 3 ticks
+            mixer.tick(listOf("ana", "ben"), hostOut, music = music(10_000)) { r, pcm, _ -> if (r == "ben") benHears = pcm[0].toInt() }
+        }
+        val ducked = (10_000 * GroupAudioMixer.MUSIC_BASE_GAIN * com.riderlink.intercom.music.MusicDucker.DUCKED_GAIN).toInt()
+        assertEquals((1000 + ducked).toDouble(), benHears.toDouble(), 2.0)
+    }
+
+    @Test
+    fun listenersOnTheSameLevelShareAMix_andATalkerStillGetsItsOwn() {
+        talk("ana", 1000)
+        val keys = HashMap<String, Int>()
+        repeat(5) {
+            mixer.tick(listOf("ana", "ben", "cai"), hostOut, music = music(5_000)) { r, _, key -> keys[r] = key }
+        }
+        assertEquals(GroupAudioMixer.OWN_MIX, keys["ana"])
+        assertEquals(keys["ben"], keys["cai"])
+    }
+
+    /** One tick with the Host talking (a silent mic frame still counts as talking); what Ben hears. */
+    private fun tickWithHostTalking(music: GroupAudioMixer.MusicInput<String>?): ShortArray {
+        mixer.submitHostMic(ShortArray(n))
+        val benHears = ShortArray(n)
+        mixer.tick(listOf("ben"), hostOut, music = music) { r, pcm, _ -> if (r == "ben") pcm.copyInto(benHears) }
+        return benHears
+    }
+
+    @Test
+    fun theHostTalkingAlone_ducksTheMusicToo() {
+        var benHears = ShortArray(n)
+        repeat(4) { benHears = tickWithHostTalking(music(10_000)) }
+        val ducked = 10_000 * GroupAudioMixer.MUSIC_BASE_GAIN * com.riderlink.intercom.music.MusicDucker.DUCKED_GAIN
+        assertEquals(ducked.toDouble(), benHears[n - 1].toDouble(), 2.0)
+    }
+
+    @Test
+    fun duckingRampsAcrossTheFrame_insteadOfSteppingAtItsEdge() {
+        val benHears = tickWithHostTalking(music(10_000))
+        for (i in 1 until n) assertTrue("each sample a little quieter: ${benHears.toList()}", benHears[i] < benHears[i - 1])
+        // The frame ends exactly where the ducker's gain for this tick is (1 - 0.3).
+        assertEquals((10_000 * GroupAudioMixer.MUSIC_BASE_GAIN * 0.7f).toDouble(), benHears[n - 1].toDouble(), 2.0)
+    }
+
+    @Test
+    fun aGapInTheMusic_doesNotBringItBackLoudOverATalker() {
+        repeat(4) { tickWithHostTalking(music(10_000)) } // ducked to the floor
+        tickWithHostTalking(music = null) // between songs: no music frame this tick
+        val benHears = tickWithHostTalking(music(10_000))
+        val ducked = 10_000 * GroupAudioMixer.MUSIC_BASE_GAIN * com.riderlink.intercom.music.MusicDucker.DUCKED_GAIN
+        assertEquals("still ducked after the gap", ducked.toDouble(), benHears[0].toDouble(), 2.0)
+    }
+
+    @Test
+    fun aTalkerHearsTheMusic_butNotTheirOwnVoice() {
+        talk("ana", 1000)
+        var anaHears = 0
+        var benHears = 0
+        repeat(5) {
+            mixer.tick(listOf("ana", "ben"), hostOut, music = music(10_000)) { r, pcm, _ ->
+                if (r == "ana") anaHears = pcm[0].toInt() else benHears = pcm[0].toInt()
+            }
+        }
+        val ducked = (10_000 * GroupAudioMixer.MUSIC_BASE_GAIN * com.riderlink.intercom.music.MusicDucker.DUCKED_GAIN).toInt()
+        assertEquals("Ana: the ducked music only", ducked.toDouble(), anaHears.toDouble(), 2.0)
+        assertEquals("Ben: Ana plus the ducked music", (1000 + ducked).toDouble(), benHears.toDouble(), 2.0)
+    }
+
+    // --- Who counts as speaking (docs/adr/0004) ------------------------------------------------
+
+    @Test
+    fun aRiderOnTheirSpeaker_isHeardButDoesNotDuckTheMusic() {
+        talk("ana", 1000)
+        var benHears = 0
+        repeat(5) {
+            mixer.tick(listOf("ana", "ben"), hostOut, music = music(10_000), ducksMusic = { it != "ana" }) { r, pcm, _ ->
+                if (r == "ben") benHears = pcm[0].toInt()
+            }
+        }
+        val full = (10_000 * GroupAudioMixer.MUSIC_BASE_GAIN).toInt()
+        assertEquals("Ana plus full music", (1000 + full).toDouble(), benHears.toDouble(), 2.0)
+    }
+
+    @Test
+    fun theHostOnItsSpeaker_isHeardButDoesNotDuckTheMusic() {
+        var benHears = ShortArray(n)
+        repeat(4) {
+            mixer.submitHostMic(ShortArray(n) { 500 }, ducksMusic = false)
+            mixer.tick(listOf("ben"), hostOut, music = music(10_000)) { r, pcm, _ -> if (r == "ben") benHears = pcm.copyOf() }
+        }
+        val full = (10_000 * GroupAudioMixer.MUSIC_BASE_GAIN).toInt()
+        assertEquals((500 + full).toDouble(), benHears[n - 1].toDouble(), 2.0)
+    }
+
+    @Test
+    fun concealmentAfterATalkspurt_doesNotCountAsSpeaking() {
+        talk("ana", 1000, frames = 3) // a short talkspurt: the buffer then conceals a few frames, waiting for more
+        val talkers = ArrayList<Boolean>()
+        var lastTickHeardAna = false
+        repeat(12) {
+            var heard = false
+            mixer.tick(listOf("ana", "ben"), hostOut) { r, pcm, _ -> if (r == "ben" && pcm[0] != 0.toShort()) heard = true }
+            talkers += "ana" in mixer.recentTalkers(withinTicks = 1).second
+            if (heard) lastTickHeardAna = true
+        }
+        assertTrue(lastTickHeardAna)
+        assertEquals("only the 3 real frames count as speaking", 3, talkers.count { it })
     }
 
     @Test

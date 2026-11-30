@@ -1,14 +1,232 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.RiderLink" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.RiderLink" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/cockpit_black</item>
         <item name="android:colorBackground">@color/cockpit_black</item>
         <item name="android:statusBarColor">@color/cockpit_black</item>
         <item name="android:navigationBarColor">@color/cockpit_black</item>
+        <item name="android:windowLightStatusBar">@bool/light_system_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/light_system_bars</item>
+
+        <!-- Full Material 3 color roles, so no default purple shows up anywhere -->
         <item name="colorPrimary">@color/signal_amber</item>
-        <item name="colorOnPrimary">@color/cockpit_black</item>
+        <item name="colorOnPrimary">@color/on_signal</item>
+        <item name="colorPrimaryContainer">@color/amber_container</item>
+        <item name="colorOnPrimaryContainer">@color/amber_on_container</item>
         <item name="colorSecondary">@color/live_emerald</item>
-        <item name="colorSurface">@color/panel_asphalt</item>
+        <item name="colorOnSecondary">@color/on_signal</item>
+        <item name="colorSecondaryContainer">@color/amber_container</item>
+        <item name="colorOnSecondaryContainer">@color/amber_on_container</item>
+        <item name="colorTertiary">@color/live_emerald</item>
+        <item name="colorOnTertiary">@color/on_signal</item>
+        <item name="colorError">@color/cutoff_crimson</item>
+        <item name="colorOnError">@color/ink_white</item>
+        <item name="colorErrorContainer">@color/crimson_container</item>
+        <item name="colorOnErrorContainer">@color/crimson_on_container</item>
+        <item name="colorSurface">@color/cockpit_black</item>
         <item name="colorOnSurface">@color/ink_white</item>
+        <item name="colorSurfaceVariant">@color/panel_pressed</item>
+        <item name="colorOnSurfaceVariant">@color/ink_slate</item>
+        <item name="colorSurfaceContainerLowest">@color/cockpit_black</item>
+        <item name="colorSurfaceContainerLow">@color/panel_asphalt</item>
+        <item name="colorSurfaceContainer">@color/panel_asphalt</item>
+        <item name="colorSurfaceContainerHigh">@color/panel_pressed</item>
+        <item name="colorSurfaceContainerHighest">@color/panel_raised</item>
+        <item name="colorOutline">@color/bezel_steel</item>
+        <item name="colorOutlineVariant">@color/bezel_soft</item>
+        <item name="android:textColorPrimary">@color/ink_white</item>
+        <item name="android:textColorSecondary">@color/ink_slate</item>
+        <item name="android:textColorHint">@color/ink_dim</item>
+
+        <!-- One shape scale -->
+        <item name="shapeAppearanceSmallComponent">@style/Shape.RiderLink.Control</item>
+        <item name="shapeAppearanceMediumComponent">@style/Shape.RiderLink.Card</item>
+        <item name="shapeAppearanceCornerLarge">@style/Shape.RiderLink.Sheet</item>
+
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.RiderLink.BottomSheet</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.RiderLink.Dialog</item>
+    </style>
+
+    <!-- Shapes -->
+    <style name="Shape.RiderLink.Control" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">14dp</item>
+    </style>
+
+    <style name="Shape.RiderLink.Card" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
+
+    <style name="Shape.RiderLink.Sheet" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">28dp</item>
+    </style>
+
+    <!-- Sheets and dialogs -->
+    <style name="ThemeOverlay.RiderLink.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.RiderLink.BottomSheet</item>
+        <item name="android:navigationBarColor">@color/panel_asphalt</item>
+    </style>
+
+    <style name="Widget.RiderLink.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="backgroundTint">@color/panel_asphalt</item>
+        <item name="shapeAppearance">@style/Shape.RiderLink.Sheet</item>
+    </style>
+
+    <style name="ThemeOverlay.RiderLink.Dialog" parent="ThemeOverlay.Material3.Dialog.Alert">
+        <item name="colorSurface">@color/panel_asphalt</item>
+        <item name="colorSurfaceContainerHigh">@color/panel_asphalt</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.RiderLink.Button.Text</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.RiderLink.Button.TextQuiet</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.RiderLink.Button.TextQuiet</item>
+    </style>
+
+    <!-- Type scale -->
+    <style name="TextAppearance.RiderLink.Display" parent="">
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">34sp</item>
+        <item name="android:letterSpacing">-0.01</item>
+        <item name="android:textColor">@color/ink_white</item>
+    </style>
+
+    <style name="TextAppearance.RiderLink.Headline" parent="">
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">26sp</item>
+        <item name="android:textColor">@color/ink_white</item>
+    </style>
+
+    <style name="TextAppearance.RiderLink.Title" parent="">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:textColor">@color/ink_white</item>
+    </style>
+
+    <style name="TextAppearance.RiderLink.Body" parent="">
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@color/ink_white</item>
+        <item name="android:lineSpacingMultiplier">1.1</item>
+    </style>
+
+    <style name="TextAppearance.RiderLink.Body.Quiet">
+        <item name="android:textColor">@color/ink_slate</item>
+    </style>
+
+    <style name="TextAppearance.RiderLink.Caption" parent="">
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/ink_slate</item>
+        <item name="android:lineSpacingMultiplier">1.1</item>
+    </style>
+
+    <!-- Instrument label: small caps, tracked out -->
+    <style name="TextAppearance.RiderLink.Overline" parent="">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textColor">@color/ink_dim</item>
+    </style>
+
+    <!-- Instrument reading -->
+    <style name="TextAppearance.RiderLink.Value" parent="">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@color/ink_white</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+    </style>
+
+    <!-- Buttons -->
+    <style name="Widget.RiderLink.Button.Primary" parent="Widget.Material3.Button">
+        <item name="backgroundTint">@color/signal_amber</item>
+        <item name="android:textColor">@color/on_signal</item>
+        <item name="iconTint">@color/on_signal</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.01</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="cornerRadius">16dp</item>
+        <item name="rippleColor">#33000000</item>
+    </style>
+
+    <style name="Widget.RiderLink.Button.Go" parent="Widget.RiderLink.Button.Primary">
+        <item name="backgroundTint">@color/live_emerald</item>
+    </style>
+
+    <style name="Widget.RiderLink.Button.Danger" parent="Widget.RiderLink.Button.Primary">
+        <item name="backgroundTint">@color/cutoff_crimson</item>
+        <item name="android:textColor">@color/on_danger</item>
+        <item name="iconTint">@color/on_danger</item>
+        <item name="rippleColor">#33FFFFFF</item>
+    </style>
+
+    <style name="Widget.RiderLink.Button.Secondary" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="backgroundTint">@color/panel_asphalt</item>
+        <item name="strokeColor">@color/bezel_steel</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="android:textColor">@color/ink_white</item>
+        <item name="iconTint">@color/ink_white</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="cornerRadius">16dp</item>
+        <item name="rippleColor">#1FFFFFFF</item>
+    </style>
+
+    <!-- One option in a segmented toggle group: amber when chosen -->
+    <style name="Widget.RiderLink.Button.Segment" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="backgroundTint">@color/segment_bg</item>
+        <item name="strokeColor">@color/segment_stroke</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="android:textColor">@color/segment_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="rippleColor">#1FF59E0B</item>
+    </style>
+
+    <style name="Widget.RiderLink.Button.Text" parent="Widget.Material3.Button.TextButton">
+        <item name="android:textColor">@color/signal_amber</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="rippleColor">#1FF59E0B</item>
+    </style>
+
+    <style name="Widget.RiderLink.Button.TextQuiet" parent="Widget.Material3.Button.TextButton">
+        <item name="android:textColor">@color/ink_slate</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <!-- Square icon-only button (header actions, music transport) -->
+    <style name="Widget.RiderLink.Button.Icon" parent="Widget.RiderLink.Button.Secondary">
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">0dp</item>
+        <item name="android:paddingEnd">0dp</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconPadding">0dp</item>
+        <item name="iconSize">22dp</item>
+        <item name="cornerRadius">14dp</item>
+    </style>
+
+    <!-- An icon that is on or off (shuffle, repeat): amber when on -->
+    <style name="Widget.RiderLink.Button.Icon.Toggle">
+        <item name="android:checkable">true</item>
+        <item name="backgroundTint">@color/segment_bg</item>
+        <item name="strokeColor">@color/segment_stroke</item>
+        <item name="iconTint">@color/segment_text</item>
+    </style>
+
+    <!-- The big round play button -->
+    <style name="Widget.RiderLink.Button.Play" parent="Widget.RiderLink.Button.Primary">
+        <item name="android:paddingStart">0dp</item>
+        <item name="android:paddingEnd">0dp</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconPadding">0dp</item>
+        <item name="iconSize">30dp</item>
+        <item name="cornerRadius">32dp</item>
     </style>
 </resources>

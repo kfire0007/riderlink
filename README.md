@@ -2,6 +2,8 @@
 
 **100% offline Android motorcycle intercom** built for everyday **Rider + OBR (pillion)** rides and upcoming **3–5 scooter group rides** — using the phones and ordinary wired or Bluetooth earphones you already own, without spending ₱5k–₱10k per rider on dedicated helmet units.
 
+**For the clearest voice, use a Bluetooth helmet headset with a boom mic. Cheap ones are fine.** See [Choosing a Headset](#choosing-a-headset).
+
 - **Zero internet / mobile data:** Works in mountain dead zones and provincial roads over local Wi-Fi (`LocalOnlyHotspot` + `WifiNetworkSpecifier` or Manual Wi-Fi).
 - **Zero servers / accounts:** Peer-to-peer UDP voice with a 16-byte binary header.
 - **Navigation-friendly:** Never steals exclusive audio focus, so **Google Maps / Waze** voice prompts remain audible.
@@ -22,7 +24,7 @@
 - **Rider Names & Live Group Roster (new in v0.2.0):** Pick a rider name once; the ride screen lists everyone with *speaking*, *reconnecting*, *on a call* and *muted* badges, the same on every phone. The host can **mute** or **remove** a rider.
 - **1-Scan Offline QR Pairing:** Rider creates a private local Wi-Fi link; passenger scans the QR code offline (with automatic 1st-attempt retry and 1-tap Wi-Fi Settings fallback).
 - **Manual Wi-Fi / Hotspot Fallback:** Works on any phone hotspot or shared local Wi-Fi using Host IP, Port, and a 4-digit session code.
-- **Hands-Free + Adjustable Wind Gate + Push-to-Talk (PTT):** Full-duplex open mic by default with one-tap Mute, adjustable RMS wind gate slider, or hold-to-talk PTT (screen button, Volume Down, or headset media button).
+- **Hands-Free + Mic Sensitivity + Push-to-Talk (PTT):** Full-duplex open mic by default with one-tap Mute, a speech detector that sends only your voice (Low / Normal / High sensitivity), or hold-to-talk PTT (screen button, Volume Down, or headset media button).
 - **Automatic Headset Routing & In-Ear Chimes:** Priority routing for Bluetooth HFP/SCO → Wired/USB-C earphones → Phone speaker, with live hot-swap and synthesized status chimes (*Connected*, *Link Lost*, *Reconnected*, *Muted/Unmuted*, *PTT*, *Peer on Call*).
 - **Cellular Call Coexistence:** Automatically pauses intercom during incoming/active phone calls, alerts the peer with an in-ear chime, and auto-resumes when the call ends.
 - **Background Ride Survival:** Foreground service (`microphone|connectedDevice`) + `WakeLock` + low-latency `WifiLock` + OEM battery-exemption checklist (vivo/iQOO, realme/OPPO, Xiaomi, Samsung).
@@ -53,6 +55,33 @@
 
 ---
 
+## Choosing a Headset
+
+RiderLink works with the earphones you already own. For the clearest voice on the road, use a **Bluetooth helmet headset with a boom mic** (cheap ones are fine): the mic sits right at your mouth, behind the visor, out of the wind.
+
+**What works best, from our own tests:**
+
+1. **Best: a Bluetooth helmet headset with a boom mic.** Clear, full voice and no clipping.
+2. **Fine: Bluetooth earbuds.** Some cut out the gaps between your words. Any Bluetooth headset can sometimes connect at "telephone quality" (narrow, like an old phone line); the ride screen says so when it happens.
+3. **Untested: wired earphones with a mic**, with the mic inside the helmet near your mouth. They should work; we haven't tried them on a ride yet.
+4. **Avoid while riding: no headset.** The phone's own mic in a pocket or mount sounds muffled and picks up wind. The speaker is for when you've stopped.
+
+**Tested headsets** (only what we measured; updated after each road test, not a shopping list):
+
+| Headset | Type | Result |
+|---|---|---|
+| EJEAS Q7 | Helmet headset, boom mic | Good: clear and full, no clipping |
+| Redmi Buds 6 Lite | Earbuds | Works, but cuts the gaps between words to silence |
+
+**Setup:**
+
+1. Pair the headset with your phone with **calls / phone audio** turned on in Bluetooth settings.
+2. On a helmet intercom, use its **phone** connection, not its helmet-to-helmet intercom.
+3. Put the boom mic close to your mouth, behind the visor.
+4. Turn up the **call volume** with the volume keys while RiderLink is open (the ride screen warns you when it's low).
+
+For a group ride, let the **fastest phone host**: it mixes everyone's voice.
+
 ## Realistic Range
 
 | Riding Setup | Realistic Range | Notes |
@@ -69,8 +98,8 @@ Brief dropouts auto-recover silently once back in range without re-scanning QR c
 
 See [docs/spec-phase2.md](docs/spec-phase2.md) and [docs/intent/phase2-group-intercom.md](docs/intent/phase2-group-intercom.md):
 - **`v0.2.0` — 6–10 Rider Group Intercom + Opus + Live Roster:** ✅ Released. Host-mixed star (mix-minus), Opus, rider names, live roster, Host mute/remove, iPhone Safari slot. (Opus FEC recovery on decode is still to come.)
-- **`v0.3.0` — Hands-Free Self-Healing Network:** Exact-BSSID + `CompanionDeviceManager` zero-tap silent auto-rejoin when separated scooters catch back up, plus Bluetooth-earbud-safe Backup Host failover.
-- **`v0.4.0` — Group Music Sharing:** Host offline MP3 playback (plus optional experimental Spotify/YouTube Music `AudioPlaybackCapture`), automatic voice ducking (~20%), and per-rider local Music Mute & Volume slider.
+- **`v0.3.0` — Group Music:** The Host plays songs from its phone in RiderLink's own mini player, mixed into every rider's audio with automatic voice ducking (~20%) and a per-rider Off/Low/Medium/Full level. Capturing other apps (Spotify, YouTube Music) is left out on purpose ([ADR 0003](docs/adr/0003-group-music-through-the-host-mix.md)).
+- **`v0.4.0` — Hands-Free Self-Healing Network:** Exact-BSSID + `CompanionDeviceManager` zero-tap silent auto-rejoin when separated scooters catch back up, plus Bluetooth-earbud-safe Backup Host failover.
 
 ---
 

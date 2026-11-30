@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -48,13 +49,16 @@ class IntercomForegroundService : Service() {
         if (!watching) {
             watching = true
             scope.launch {
-                combine(app.ride.state, app.voice.talkControlState) { ride, talk -> ride to talk.isMuted }
-                    .collect { (ride, muted) ->
-                        if (ride.isIdle) {
+                // The Ride's state changes many times a second (speaking badges, levels); the
+                // notification is redrawn only when what it shows changes.
+                combine(app.ride.state, app.voice.talkControlState) { ride, talk -> NotificationContent.of(ride, talk.isMuted) }
+                    .distinctUntilChanged()
+                    .collect { content ->
+                        if (content == null) {
                             stopKeepingAlive()
                         } else {
                             app.locks.acquire() // idempotent; covers a restart right after stopSelf()
-                            notificationController.update(ride.anyLinked, notificationLinkState(ride), muted)
+                            notificationController.update(content.isConnected, content.linkState, content.isMuted)
                         }
                     }
             }
@@ -81,7 +85,7 @@ class IntercomForegroundService : Service() {
         val ride = app.ride.state.value
         val notification = notificationController.build(
             isConnected = ride.anyLinked,
-            linkState = notificationLinkState(ride),
+            linkState = NotificationContent.linkState(ride),
             isMuted = app.voice.talkControlState.value.isMuted
         )
         val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -100,15 +104,28 @@ class IntercomForegroundService : Service() {
         ServiceCompat.startForeground(this, NotificationController.NOTIFICATION_ID, notification, serviceType)
     }
 
-    private fun notificationLinkState(ride: RideState): LinkState = when {
-        ride.anyLinked -> LinkState.CONNECTED
-        ride.links.isNotEmpty() -> LinkState.RECONNECTING
-        ride.phase == RidePhase.WaitingForPeers || ride.phase == RidePhase.Linking -> LinkState.WAITING_FOR_PEER
-        else -> LinkState.IDLE
-    }
-
     companion object {
         const val ACTION_TOGGLE_MUTE = "com.riderlink.intercom.action.TOGGLE_MUTE"
         const val ACTION_STOP_RIDE = "com.riderlink.intercom.action.STOP_RIDE"
+    }
+}
+
+/** What the ride notification shows; equal values mean there's nothing to redraw. */
+internal data class NotificationContent(
+    val isConnected: Boolean,
+    val linkState: LinkState,
+    val isMuted: Boolean
+) {
+    companion object {
+        /** Null while the Ride is Idle: there's no notification then. */
+        fun of(ride: RideState, isMuted: Boolean): NotificationContent? =
+            if (ride.isIdle) null else NotificationContent(ride.anyLinked, linkState(ride), isMuted)
+
+        fun linkState(ride: RideState): LinkState = when {
+            ride.anyLinked -> LinkState.CONNECTED
+            ride.links.isNotEmpty() -> LinkState.RECONNECTING
+            ride.phase == RidePhase.WaitingForPeers || ride.phase == RidePhase.Linking -> LinkState.WAITING_FOR_PEER
+            else -> LinkState.IDLE
+        }
     }
 }

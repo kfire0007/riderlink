@@ -76,4 +76,47 @@ class OpusCodecTest {
         println("Opus encode: ${"%.0f".format(perFrameUs)} µs per 20 ms frame (JVM on the build machine)")
         assertTrue("one encode must fit well inside a 20 ms frame", perFrameUs < 5_000)
     }
+
+    @Test
+    fun onTheDesktopItFallsBackToConcentus() {
+        assertTrue("the native library only loads on a phone", !OpusCodec().isNative)
+    }
+
+    @Test
+    fun aLostFrameComesBackFromTheNextPacketsFecBetterThanConcealment() {
+        val tx = OpusCodec()
+        // Pitch moves every frame, as speech does, so concealment (which extends the last frame) is wrong.
+        var phase = 0.0
+        val frames = List(60) { k ->
+            val hz = 180.0 + 23.0 * (k % 7) + 40.0 * (k % 3)
+            ShortArray(n) {
+                val v = (6000 * (sin(phase) + 0.5 * sin(3 * phase))).toInt().toShort()
+                phase += 2 * PI * hz / AudioConfig.SAMPLE_RATE_HZ
+                v
+            }
+        }
+        val packets = frames.map { f -> ByteArray(OpusCodec.MAX_PACKET_BYTES).let { b -> b.copyOf(tx.encode(f, n, b, 0)) } }
+        val lost = 40
+        // Reference: what a decoder that got every packet plays for frame [lost].
+        val ref = OpusCodec()
+        val refOut = ShortArray(n)
+        for (k in 0..lost) ref.decode(packets[k], 0, packets[k].size, refOut)
+        fun errorAgainstRef(rebuild: (OpusCodec, ShortArray) -> Unit): Double {
+            val rx = OpusCodec()
+            val out = ShortArray(n)
+            for (k in 0 until lost) rx.decode(packets[k], 0, packets[k].size, out)
+            rebuild(rx, out)
+            return sqrt((0 until n).sumOf { i -> (refOut[i] - out[i]).toDouble().let { it * it } } / n)
+        }
+        val fecError = errorAgainstRef { rx, out -> rx.decodeFec(packets[lost + 1], 0, packets[lost + 1].size, out) }
+        val plcError = errorAgainstRef { rx, out -> rx.conceal(out) }
+        assertTrue("FEC ($fecError) should beat concealment ($plcError)", fecError < plcError)
+    }
+
+    @Test
+    fun concealmentFillsAFrameWithoutAPacket() {
+        val rx = OpusCodec()
+        val out = ShortArray(n) { 123 }
+        assertEquals(n, rx.conceal(out))
+    }
 }

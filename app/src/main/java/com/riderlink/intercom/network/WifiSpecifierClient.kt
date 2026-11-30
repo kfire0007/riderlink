@@ -108,14 +108,14 @@ class WifiSpecifierClient(context: Context) {
                     pendingRetryRunnable = retryRunnable
                     mainHandler.postDelayed(retryRunnable, RETRY_DELAY_MS)
                 } else if (active.compareAndSet(true, false)) {
-                    Log.w(TAG, "WifiSpecifier unavailable for ssid=$ssid after attempt $attempt (${elapsedMs}ms)")
-                    onError("Could not connect to Rider hotspot '$ssid'. Stay close and try again.")
+                    com.riderlink.intercom.AppLog.w("WifiSpecifier unavailable for ssid=$ssid after attempt $attempt (${elapsedMs}ms)")
+                    onError("Couldn't join the host's Wi-Fi '$ssid'. If your phone said \"No devices found\", turn its Wi-Fi off and on, then scan again, or join by hand with the steps below.")
                 }
             }
 
             override fun onLost(network: Network) {
                 if (active.compareAndSet(true, false)) {
-                    Log.w(TAG, "WifiSpecifier lost for ssid=$ssid (delivered=${delivered.get()})")
+                    com.riderlink.intercom.AppLog.w("WifiSpecifier lost for ssid=$ssid (delivered=${delivered.get()})")
                     if (delivered.get() && onLost != null) {
                         onLost()
                     } else {
@@ -166,7 +166,7 @@ class WifiSpecifierClient(context: Context) {
         if (!delivered.compareAndSet(false, true)) return
 
         val gatewayIp = NetworkAddressResolver.extractGatewayIpv4(linkProperties)
-        Log.i(TAG, "WifiSpecifier ready: clientIp=${clientIpv4.hostAddress}, gatewayIp=$gatewayIp")
+        com.riderlink.intercom.AppLog.i("WifiSpecifier ready: clientIp=${clientIpv4.hostAddress}, gatewayIp=$gatewayIp")
         onConnected(ConnectedWifi(network = network, gatewayIp = gatewayIp))
     }
 

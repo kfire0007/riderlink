@@ -97,6 +97,8 @@ class FakeLink(
 ) : PeerLink {
     val rostersSent = mutableListOf<com.riderlink.intercom.protocol.RosterSync>()
     var removedCount = 0
+    val musicPrefsSent = mutableListOf<com.riderlink.intercom.music.MusicLevel>()
+    val onSpeakerSent = mutableListOf<Boolean>()
     val voiceSent = mutableListOf<ByteArray>()
     val controlsSent = mutableListOf<PeerControl>()
     var goodbyes = 0
@@ -122,6 +124,11 @@ class FakeLink(
 
     override fun remove() {
         removedCount++
+    }
+
+    override fun sendMusicPref(level: com.riderlink.intercom.music.MusicLevel, onSpeaker: Boolean, recording: Boolean) {
+        musicPrefsSent += level
+        onSpeakerSent += onSpeaker
     }
 }
 
@@ -153,11 +160,17 @@ class FakeGateway(
     fun reconnecting() = events!!.onReconnecting(link)
     fun goodbye() = events!!.onGoodbye(link)
     fun control(c: PeerControl) = events!!.onControl(link, c)
-    fun voice(seq: Long, bytes: ByteArray) = events!!.onVoice(link, link.codecId, seq, bytes, 0, bytes.size)
+    fun voice(seq: Long, bytes: ByteArray) = events!!.onVoice(link, link.codecId, seq, seq * 20, bytes, 0, bytes.size)
 
     /** A group Host: another rider joins this gateway as its own link. */
     fun riderJoins(id: Int, name: String): FakeLink = FakeLink(kind, id, name).also { events!!.onLinked(it) }
     fun riderLeaves(rider: FakeLink) = events!!.onGoodbye(rider)
+    fun musicPref(rider: FakeLink, level: com.riderlink.intercom.music.MusicLevel, onSpeaker: Boolean = false, recording: Boolean = false) =
+        events!!.onMusicPref(rider, level, onSpeaker, recording)
+    /** What the real gateway asks before admitting a new phone. */
+    fun mayAdmit(): Boolean = events!!.admitNewRider(kind)
+    fun isTwoWay(): Boolean = events!!.isTwoWayRide()
+    fun riderReconnecting(rider: FakeLink) = events!!.onReconnecting(rider)
 }
 
 class FakeDialer : HostDialer {
@@ -194,6 +207,7 @@ class FakeDialer : HostDialer {
     fun control(c: PeerControl) = events!!.onControl(link, c)
     fun roster(sync: com.riderlink.intercom.protocol.RosterSync, yourId: Int) = events!!.onRoster(link, sync, yourId)
     fun removed() = events!!.onRemoved(link)
+    fun rideKind(kind: RideKind) = events!!.onRideKind(link, kind)
 }
 
 class RecordingVoiceReceiver : VoiceReceiver {
@@ -201,7 +215,7 @@ class RecordingVoiceReceiver : VoiceReceiver {
 
     val frames = mutableListOf<Frame>()
 
-    override fun onVoice(link: PeerLink, codecId: Byte, sequence: Long, bytes: ByteArray, offset: Int, length: Int) {
+    override fun onVoice(link: PeerLink, codecId: Byte, sequence: Long, senderTimeMs: Long, bytes: ByteArray, offset: Int, length: Int) {
         frames += Frame(link, sequence, bytes.copyOfRange(offset, offset + length).toList())
     }
 }
