@@ -194,6 +194,7 @@
         android:id="@+id/barBatteryReadiness"
         android:layout_width="0dp"
         android:layout_height="56dp"
+        android:layout_marginBottom="16dp"
         android:background="@drawable/bg_status_pill"
         android:clickable="true"
         android:focusable="true"
@@ -201,7 +202,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="18dp"
-        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/rowMadeBy"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent">
 
@@ -230,6 +231,39 @@
             android:textAppearance="@style/TextAppearance.RiderLink.Value"
             android:textColor="@color/signal_amber"
             android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- Developer signature: secondary text colour only, so it never competes with the amber accent. -->
+    <LinearLayout
+        android:id="@+id/rowMadeBy"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:contentDescription="@string/made_by_kenechiro_description"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:importantForAccessibility="yes"
+        android:orientation="horizontal"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:importantForAccessibility="no"
+            android:includeFontPadding="false"
+            android:text="@string/made_by"
+            android:textColor="@color/ink_slate"
+            android:textSize="13sp" />
+
+        <ImageView
+            android:layout_width="wrap_content"
+            android:layout_height="16dp"
+            android:layout_marginStart="8dp"
+            android:adjustViewBounds="true"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_kenechiro_wordmark"
+            app:tint="@color/ink_slate" />
     </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

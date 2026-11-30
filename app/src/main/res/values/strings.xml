@@ -192,4 +192,6 @@
     <string name="music_add_library">From the music library</string>
     <string name="warn_rescan_host">Still no link to the rider. If their phone restarted the link, scan its new code.</string>
     <string name="alert_scan">Scan</string>
+    <string name="made_by">Made by</string>
+    <string name="made_by_kenechiro_description">Made by KENECHIRO</string>
 </resources>
