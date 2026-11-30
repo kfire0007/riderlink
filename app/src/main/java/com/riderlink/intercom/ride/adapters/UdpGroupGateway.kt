@@ -3,10 +3,13 @@ package com.riderlink.intercom.ride.adapters
 import com.riderlink.intercom.network.HeartbeatMonitor
 import com.riderlink.intercom.network.LinkState
 import com.riderlink.intercom.network.UdpAudioTransport
+import com.riderlink.intercom.music.MusicLevel
 import com.riderlink.intercom.protocol.CodecId
 import com.riderlink.intercom.protocol.ControlCode
 import com.riderlink.intercom.protocol.JoinAck
 import com.riderlink.intercom.protocol.JoinRequest
+import com.riderlink.intercom.protocol.MusicCommand
+import com.riderlink.intercom.protocol.MusicPref
 import com.riderlink.intercom.protocol.PacketCodec
 import com.riderlink.intercom.protocol.PacketHeader
 import com.riderlink.intercom.protocol.PacketType
@@ -103,9 +106,18 @@ class UdpGroupGateway(
             owner.kick(this)
         }
 
+        /**
+         * Gone quiet (heartbeats stopped). Its audio isn't sent: on a hotspot a send to a phone that
+         * left can stall the encoder worker, and the Host then wrongly reports it is struggling
+         * (second road test: 1,703 skipped frames right after a rider dropped).
+         */
+        @Volatile
+        var reconnecting = false
+
         val heartbeat = HeartbeatMonitor(
             nowMs = nowMs,
             onStateChanged = { state ->
+                reconnecting = state == LinkState.RECONNECTING
                 when (state) {
                     LinkState.CONNECTED -> owner.events.onLinked(this)
                     LinkState.RECONNECTING -> owner.events.onReconnecting(this)
@@ -122,7 +134,7 @@ class UdpGroupGateway(
             val code = when (control) {
                 PeerControl.ON_CALL -> ControlCode.PEER_ON_CALL
                 PeerControl.CALL_ENDED -> ControlCode.PEER_CALL_ENDED
-                PeerControl.MUTED, PeerControl.UNMUTED -> return
+                PeerControl.MUTED, PeerControl.UNMUTED, PeerControl.AWAY, PeerControl.BACK -> return
             }
             io.execute { owner.sendControl(this, code, null) }
         }
@@ -209,12 +221,19 @@ class UdpGroupGateway(
                     return
                 }
                 departedUntil.remove(from)
-                member = member?.also { upgrade(it, req) } ?: rejoinByKey(from, req) ?: admit(from, req)
+                member = member?.also { upgrade(it, req) } ?: rejoinByKey(from, req)
+                if (member == null && !events.admitNewRider(LinkKind.ANDROID)) {
+                    // A Two-way ride already has its other rider (ADR 0006).
+                    sendTo(from, ControlCode.JOIN_ACK, JoinAck(JoinAck.GROUP_FULL, CodecId.PCM16_16K, 0, JoinAck.FLAG_TWO_WAY).encode())
+                    return
+                }
+                member = member ?: admit(from, req)
                 if (member == null) {
                     sendTo(from, ControlCode.JOIN_ACK, JoinAck(JoinAck.GROUP_FULL, CodecId.PCM16_16K, 0).encode())
                     return
                 }
-                sendTo(from, ControlCode.JOIN_ACK, JoinAck(member.senderId, member.codecId, 0).encode())
+                val flags = if (events.isTwoWayRide()) JoinAck.FLAG_TWO_WAY else 0
+                sendTo(from, ControlCode.JOIN_ACK, JoinAck(member.senderId, member.codecId, 0, flags).encode())
                 member.heartbeat.recordPacketReceived(now)
                 return
             }
@@ -233,7 +252,7 @@ class UdpGroupGateway(
                 PacketType.AUDIO -> {
                     member.heartbeat.recordPacketReceived(now)
                     member.heartbeat.recordAudioSequence(rxHeader.sequenceNumber)
-                    events.onVoice(member, rxHeader.codecId, rxHeader.sequenceNumber, rxBuffer, PacketHeader.HEADER_SIZE, payloadLen)
+                    events.onVoice(member, rxHeader.codecId, rxHeader.sequenceNumber, rxHeader.timestampMs, rxBuffer, PacketHeader.HEADER_SIZE, payloadLen)
                 }
                 PacketType.PING -> {
                     member.heartbeat.recordPacketReceived(now)
@@ -247,6 +266,14 @@ class UdpGroupGateway(
                         ControlCode.PEER_ON_CALL -> events.onControl(member, PeerControl.ON_CALL)
                         ControlCode.PEER_CALL_ENDED -> events.onControl(member, PeerControl.CALL_ENDED)
                         ControlCode.GOODBYE -> depart(member, now)
+                        ControlCode.MUSIC_PREF ->
+                            MusicPref.decode(rxBuffer, PacketHeader.HEADER_SIZE + 1, payloadLen - 1)?.let { pref ->
+                                events.onMusicPref(member, MusicLevel.fromWire(pref.muted, pref.volume), pref.onSpeaker, pref.recording)
+                            }
+                        ControlCode.MUSIC_CMD ->
+                            MusicCommand.decode(rxBuffer, PacketHeader.HEADER_SIZE + 1, payloadLen - 1)?.let { command ->
+                                events.onMusicCommand(member, command)
+                            }
                     }
                 }
             }
@@ -292,6 +319,7 @@ class UdpGroupGateway(
         }
 
         private fun admitLegacy(from: InetSocketAddress): Member? {
+            if (!events.admitNewRider(LinkKind.ANDROID)) return null
             val id = freeSenderId() ?: return null
             val member = Member(from, id, 0, DEFAULT_NAME, legacy = true, codecId = CodecId.PCM16_16K, owner = this)
             members[from] = member
@@ -355,7 +383,7 @@ class UdpGroupGateway(
         // --- Sending --------------------------------------------------------------------------
 
         fun sendAudio(member: Member, bytes: ByteArray, offset: Int, length: Int) {
-            if (!running || members[member.address] !== member) return
+            if (!running || members[member.address] !== member || member.reconnecting) return
             val seq = member.audioSeq.incrementAndGet()
             send(member.address, PacketType.AUDIO, member.codecId, seq, nowMs() and 0xFFFFFFFFL, bytes, offset, length)
         }

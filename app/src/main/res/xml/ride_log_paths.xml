@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ride logger's zips (ticket 21), shared through the share sheet. Nothing else is exposed. -->
+<paths>
+    <cache-path name="ride_logs" path="ride-logs/" />
+</paths>

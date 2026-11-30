@@ -79,10 +79,17 @@
     background: var(--asphalt); color: var(--slate); font-size: 15px; font-weight: 600;
   }
   .seg button.active { border-color: var(--amber); color: var(--white); }
+  .seg-label { font-size: 12px; color: var(--slate); margin: 0 0 6px 2px; }
   .row { display: flex; gap: 10px; }
   .row button { flex: 1; height: 54px; font-size: 15px; }
   .hidden { display: none !important; }
 
+  #resumeOverlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.92); z-index: 100;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: var(--white); font-size: 22px; font-weight: 700; text-align: center; padding: 24px;
+  }
+  #resumeOverlay .sub { font-size: 14px; font-weight: 400; color: var(--slate); margin-top: 10px; }
   #pocketOverlay {
     position: fixed; inset: 0; background: #000000; z-index: 99;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -97,7 +104,7 @@
     <h1>Join the ride</h1>
     <p class="sub">Offline iPhone voice link</p>
     <div class="card notice">
-      Keep Safari open during the ride. Tap <strong>Pocket mode</strong> after joining to dim the screen while keeping your mic active.
+      Don't lock your iPhone or switch apps during the ride: your mic stops. Use <strong>Pocket mode</strong> to dim the screen.
     </div>
     <div class="card">
       <label for="tokenInput">4-digit session code</label>
@@ -120,6 +127,7 @@
     </div>
 
     <div id="rideAlert" class="card notice hidden"></div>
+    <div id="returnBanner" class="card notice hidden">Your mic was off while Safari was hidden. Use Pocket mode instead of locking.</div>
 
     <div class="center-wrap">
       <div id="ringBtn" class="ring">
@@ -133,11 +141,24 @@
       <button id="btnPtt">Push to talk</button>
     </div>
 
+    <div class="seg-label">Music for you</div>
+    <div id="musicSeg" class="seg">
+      <button data-level="OFF">Off</button>
+      <button data-level="LOW">Low</button>
+      <button data-level="MEDIUM">Medium</button>
+      <button data-level="FULL">Full</button>
+    </div>
+
     <div class="row">
       <button id="btnPocket" class="btn btn-steel">Pocket mode</button>
       <button id="btnEnd" class="btn btn-crimson">End ride</button>
     </div>
   </div>
+</div>
+
+<div id="resumeOverlay" class="hidden">
+  <div id="resumeTitle">Tap to resume</div>
+  <div id="resumeSub" class="sub">iPhone paused RiderLink while Safari was hidden.</div>
 </div>
 
 <div id="pocketOverlay" class="hidden">
@@ -149,6 +170,100 @@
 (() => {
   const TARGET_RATE = 16000;
   const FRAME_SAMPLES = 320;
+
+  // @testable-start (pure; loaded by app/src/test/web/page-logic.test.js)
+  // The player's timing (spec section 4, ticket 09), for the Host's PCM over the socket: TCP loses
+  // nothing, so a missing frame is only ever late. Each Talkspurt first fills to a target: the worst
+  // arrival spread of the last 10 s plus a frame, within 40-180 ms. A frame that comes late inside
+  // a talkspurt plays as soon as it can (the delay grows); a gap of more than 5 frames ends the
+  // talkspurt, and the next one starts at the current target (that is where the delay shrinks).
+  // More than 180 ms queued (a Wi-Fi burst): the frame that would overflow is dropped, so the
+  // delay stays capped and what is already queued keeps playing. (The first road test showed that
+  // stopping everything queued and restarting tripped again on every frame of the same burst.)
+  function makePlayerClock() {
+    const FRAME = 0.02, MIN = 0.04, MAX = 0.18, HOLD_FRAMES = 5, WINDOW_S = 10;
+    let next = 0;
+    let spurtStart = -1;
+    let spurtFrames = 0;
+    let target = MIN;
+    const win = [];
+    const stats = { frames: 0, spurts: 0, late: 0, dropped: 0 };
+    function computeTarget(now) {
+      while (win.length && now - win[0][0] > WINDOW_S) win.shift();
+      if (!win.length) return MIN;
+      let lo = Infinity, hi = -Infinity;
+      for (const [, d] of win) { if (d < lo) lo = d; if (d > hi) hi = d; }
+      const frames = Math.ceil((hi - lo) / FRAME - 1e-9);
+      return Math.min(MAX, Math.max(MIN, (frames + 1) * FRAME));
+    }
+    /**
+     * A frame arrived at [now] (audio clock, seconds). Returns { at, drop }: when to start it, or
+     * drop = true when the backlog is already at its maximum and this frame is skipped.
+     */
+    function schedule(now) {
+      stats.frames++;
+      const behind = now - next;
+      if (spurtStart < 0 || behind > HOLD_FRAMES * FRAME) {
+        target = computeTarget(now);
+        spurtStart = now;
+        spurtFrames = 0;
+        stats.spurts++;
+        next = now + target;
+      } else if (behind > 0) {
+        stats.late++;
+        next = now + FRAME;
+      } else if (next - now > MAX) {
+        // The sender still sent it: keep the arrival model in step, but don't queue it.
+        stats.dropped++;
+        win.push([now, now - (spurtStart + spurtFrames * FRAME)]);
+        spurtFrames++;
+        return { at: null, drop: true };
+      }
+      win.push([now, now - (spurtStart + spurtFrames * FRAME)]);
+      spurtFrames++;
+      const at = next;
+      next += FRAME;
+      return { at, drop: false };
+    }
+    function reset() { next = 0; spurtStart = -1; spurtFrames = 0; }
+    return { schedule, reset, stats, get target() { return target; } };
+  }
+
+  // RiderLink's own level on what the page sends (spec section 2), the same rules as the app's
+  // VoiceLevel.kt: speech brought to about -18 dBFS, down fast, up 3 dB a second, at most +20 dB,
+  // frozen while not speaking; then a soft limiter so nothing added can clip.
+  function makeVoiceLevel() {
+    const TARGET = -18, MAX_BOOST = 20, MAX_CUT = 20, DOWN = 1.5, UP = 0.06, QUIET = -60;
+    const KNEE = 24000, HEADROOM = 32767 - KNEE;
+    let gainDb = 0, lastLinear = 1;
+    function limit(v) {
+      const m = Math.abs(v);
+      if (m <= KNEE) return v;
+      const squeezed = KNEE + HEADROOM * (1 - Math.exp(-(m - KNEE) / HEADROOM));
+      return v < 0 ? -Math.min(32767, squeezed) : Math.min(32767, squeezed);
+    }
+    function process(pcm, speaking) {
+      const n = pcm.length;
+      if (speaking) {
+        let sum = 0;
+        for (let i = 0; i < n; i++) sum += pcm[i] * pcm[i];
+        const rmsDb = 10 * Math.log10(sum / n / (32768 * 32768) + 1e-12);
+        if (rmsDb >= QUIET) {
+          const wanted = Math.min(MAX_BOOST, Math.max(-MAX_CUT, TARGET - rmsDb));
+          gainDb = wanted < gainDb ? Math.max(wanted, gainDb - DOWN) : Math.min(wanted, gainDb + UP);
+        }
+      }
+      const targetLinear = Math.pow(10, gainDb / 20), start = lastLinear;
+      for (let i = 0; i < n; i++) {
+        const g = start + (targetLinear - start) * (i + 1) / n;
+        pcm[i] = Math.round(limit(pcm[i] * g));
+      }
+      lastLinear = targetLinear;
+    }
+    function reset() { gainDb = 0; lastLinear = 1; }
+    return { process, reset, get gainDb() { return gainDb; } };
+  }
+  // @testable-end
   const joinView = document.getElementById('joinView');
   const rideView = document.getElementById('rideView');
   const tokenInput = document.getElementById('tokenInput');
@@ -162,6 +277,28 @@
   const btnHf = document.getElementById('btnHf');
   const btnPtt = document.getElementById('btnPtt');
   const pocketOverlay = document.getElementById('pocketOverlay');
+  const resumeOverlay = document.getElementById('resumeOverlay');
+  const resumeTitle = document.getElementById('resumeTitle');
+  const resumeSub = document.getElementById('resumeSub');
+  const returnBanner = document.getElementById('returnBanner');
+  const musicButtons = Array.from(document.querySelectorAll('#musicSeg button'));
+
+  // The rider's group-music level (the app's Off/Low/Medium/Full); remembered on this phone.
+  let musicLevel = 'MEDIUM';
+  try { musicLevel = localStorage.getItem('riderlinkMusicLevel') || 'MEDIUM'; } catch (_) {}
+  function renderMusic() {
+    musicButtons.forEach((b) => b.classList.toggle('active', b.dataset.level === musicLevel));
+  }
+  function sendMusicLevel() { sendText('ctrl:music:' + musicLevel); }
+  musicButtons.forEach((b) => {
+    b.onclick = () => {
+      musicLevel = b.dataset.level;
+      try { localStorage.setItem('riderlinkMusicLevel', musicLevel); } catch (_) {}
+      renderMusic();
+      sendMusicLevel();
+    };
+  });
+  renderMusic();
 
   const params = new URLSearchParams(location.search);
   if (params.get('token')) tokenInput.value = params.get('token').slice(0, 4);
@@ -182,6 +319,22 @@
   let reconnectTimer = null;
   let lastPocketTap = 0;
 
+  // Lifecycle (spec section 9): what iOS does to the page when it is hidden, and getting back.
+  let currentToken = null;
+  let lastPongAt = 0;
+  let connectTimer = null;
+  let connectFailures = 0;
+  let watchdog = null;
+  let lastWatchTick = 0;
+  let watchTicks = 0;
+  let wakeLockDenied = false;
+  let micPaused = false;
+  let peerOnCall = false;
+  let wasHidden = false;
+  let resuming = false;
+  let bannerTimer = null;
+  const lifeLog = [];
+
   // Fractional phase-continuous resampling + pre-allocated 20 ms Int16 frame buffer
   let resamplePos = 0;
   let lastSample = 0;
@@ -193,6 +346,7 @@
     lastSample = 0;
     frameFill = 0;
     nextPlayTime = 0;
+    player.reset();
   }
 
   function cleanupSession() {
@@ -200,6 +354,15 @@
     hbTimer = null;
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
+    clearTimeout(connectTimer);
+    connectTimer = null;
+    clearInterval(watchdog);
+    watchdog = null;
+    connectFailures = 0;
+    micPaused = false;
+    peerOnCall = false;
+    resumeOverlay.classList.add('hidden');
+    returnBanner.classList.add('hidden');
     if (ws) {
       const sock = ws;
       ws = null;
@@ -262,16 +425,38 @@
   }
 
   function connectWs(token) {
+    currentToken = token;
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = `${proto}//${location.host}/ws?token=${encodeURIComponent(token)}`;
     ws = new WebSocket(url);
     ws.binaryType = 'arraybuffer';
+    // On iOS 26 a new socket to a LAN address can hang in CONNECTING for good: give it 4 s.
+    clearTimeout(connectTimer);
+    const attempt = ws;
+    connectTimer = setTimeout(() => {
+      if (ws !== attempt || attempt.readyState !== WebSocket.CONNECTING) return;
+      connectFailures++;
+      life('connect timed out (' + connectFailures + ')');
+      ws = null;
+      attempt.onclose = null;
+      try { attempt.close(); } catch (_) {}
+      if (connectFailures >= 3 && hasOpened) { reloadAndRejoin('connect kept hanging'); return; }
+      if (!hasOpened && connectFailures >= 3) { attempt.onclose = null; showJoinError('Could not connect. Check the 4-digit code on the rider\'s phone and try again.'); return; }
+      if (!isClosing) connectWs(token);
+    }, 4000);
 
     ws.onopen = () => {
+      clearTimeout(connectTimer);
+      connectFailures = 0;
+      lastPongAt = Date.now();
+      sendText(document.visibilityState === 'hidden' ? 'ctrl:hidden' : 'ctrl:visible');
+      life('socket open');
+      flushLife();
       hasOpened = true;
       pillLink.textContent = 'Connected';
       pillLink.style.color = 'var(--emerald)';
       sendText('ping:' + Date.now());
+      sendMusicLevel();
       clearInterval(hbTimer);
       hbTimer = setInterval(() => sendText('ping:' + Date.now()), 1000);
     };
@@ -279,6 +464,7 @@
     ws.onmessage = (ev) => {
       if (typeof ev.data === 'string') {
         if (ev.data.startsWith('pong:')) {
+          lastPongAt = Date.now();
           const sent = parseInt(ev.data.slice(5), 10);
           if (!isNaN(sent)) {
             pillLink.textContent = 'Connected ' + Math.max(0, Date.now() - sent) + ' ms';
@@ -287,11 +473,11 @@
         } else if (ev.data.startsWith('ping:')) {
           sendText('pong:' + ev.data.slice(5));
         } else if (ev.data === 'ctrl:peer_on_call') {
-          rideAlert.textContent = 'Rider is on a phone call. Voice paused.';
-          rideAlert.classList.remove('hidden');
+          peerOnCall = true;
+          renderAlert();
         } else if (ev.data === 'ctrl:peer_call_ended') {
-          rideAlert.classList.add('hidden');
-          rideAlert.textContent = '';
+          peerOnCall = false;
+          renderAlert();
         } else if (ev.data === 'ctrl:goodbye') {
           isClosing = true;
           cleanupSession();
@@ -304,10 +490,12 @@
       playPcmFrame(ev.data);
     };
 
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       clearInterval(hbTimer);
       hbTimer = null;
+      clearTimeout(connectTimer);
       if (isClosing) return;
+      life('socket closed ' + (ev && ev.code));
       if (!hasOpened) {
         isClosing = true;
         cleanupSession();
@@ -319,9 +507,183 @@
       pillLink.textContent = 'Reconnecting';
       pillLink.style.color = 'var(--amber)';
       clearTimeout(reconnectTimer);
-      reconnectTimer = setTimeout(() => { if (!isClosing) connectWs(token); }, 1500);
+      reconnectTimer = setTimeout(() => { if (!isClosing) connectWs(token); }, document.visibilityState === 'visible' ? 300 : 1500);
     };
   }
+
+  function showJoinError(msg) {
+    isClosing = true;
+    cleanupSession();
+    rideView.classList.add('hidden');
+    joinView.classList.remove('hidden');
+    joinErr.textContent = msg;
+  }
+
+  // --- Lifecycle helpers (spec section 9) ----------------------------------------------------
+
+  /** One line for the Host's log (sent as ctrl:log:, queued while the socket is down). */
+  function life(msg) {
+    const line = new Date().toISOString().slice(11, 23) + ' ' + msg;
+    try { console.log('[RiderLink] ' + line); } catch (_) {}
+    lifeLog.push(line);
+    if (lifeLog.length > 60) lifeLog.shift();
+    flushLife();
+  }
+  function flushLife() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    while (lifeLog.length) ws.send('ctrl:log:' + lifeLog.shift());
+  }
+
+  function renderAlert() {
+    const text = peerOnCall ? 'Rider is on a phone call. Voice paused.'
+      : (micPaused ? 'Mic paused by iPhone. It comes back by itself.' : '');
+    rideAlert.textContent = text;
+    rideAlert.classList.toggle('hidden', !text);
+  }
+
+  /** Keeps the screen awake from Join to the end of the ride; asked again after every return. */
+  function requestWakeLock() {
+    if (!navigator.wakeLock || wakeLock) return;
+    navigator.wakeLock.request('screen').then((sentinel) => {
+      wakeLock = sentinel;
+      wakeLockDenied = false;
+      sentinel.addEventListener('release', () => { if (wakeLock === sentinel) wakeLock = null; life('wake lock released'); });
+    }).catch((e) => {
+      if (e && e.name === 'NotAllowedError') wakeLockDenied = true;
+      life('wake lock refused: ' + (e && e.name));
+    });
+  }
+
+  /** Without this, iOS interrupts the audio as soon as Safari goes to the background. */
+  function setAudioSession() {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (_) {}
+  }
+
+  function reconnectNow() {
+    clearTimeout(reconnectTimer);
+    if (ws) {
+      const sock = ws;
+      ws = null;
+      sock.onopen = null; sock.onmessage = null; sock.onclose = null;
+      try { sock.close(); } catch (_) {}
+    }
+    if (!isClosing && currentToken) connectWs(currentToken);
+  }
+
+  /** A socket that keeps hanging (an iOS 26 bug) only clears with a reload; rejoin with the saved code. */
+  function reloadAndRejoin(why) {
+    life('reloading: ' + why);
+    try { sessionStorage.setItem('riderlinkRejoin', currentToken || tokenInput.value); } catch (_) {}
+    location.reload();
+  }
+
+  function micTrack() { return micStream ? micStream.getAudioTracks()[0] : null; }
+
+  async function rebuildAudio(keepMic) {
+    try { if (workletNode) workletNode.disconnect(); } catch (_) {}
+    try { if (scriptNode) scriptNode.disconnect(); } catch (_) {}
+    workletNode = null; scriptNode = null;
+    try { if (audioCtx) audioCtx.close(); } catch (_) {}
+    audioCtx = null;
+    if (!keepMic) {
+      try { if (micStream) micStream.getTracks().forEach(t => t.stop()); } catch (_) {}
+      micStream = null;
+    }
+    await startAudio();
+  }
+
+  /** Everything that coming back needs, safe to run again and again. */
+  async function resumeAll(why) {
+    if (resuming || isClosing || rideView.classList.contains('hidden')) return;
+    resuming = true;
+    life('resume (' + why + ')');
+    try {
+      requestWakeLock();
+      if (!ws || ws.readyState !== WebSocket.OPEN || Date.now() - lastPongAt > 3000) reconnectNow();
+      if (audioCtx && audioCtx.state !== 'running' && audioCtx.state !== 'closed') {
+        await Promise.race([audioCtx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+      }
+      const track = micTrack();
+      const micEnded = !track || track.readyState === 'ended';
+      if (!audioCtx || audioCtx.state !== 'running' || micEnded) {
+        life('rebuilding audio (audio ' + (audioCtx && audioCtx.state) + ', mic ' + (micEnded ? 'ended' : 'live') + ')');
+        try { await rebuildAudio(!micEnded); } catch (e) { life('rebuild failed: ' + (e && e.message)); }
+      }
+      nextPlayTime = 0;
+      player.reset();
+      speechNeedsReset = true;
+    } finally {
+      resuming = false;
+    }
+    setTimeout(checkNeedsTap, 2000);
+  }
+
+  /** Only if iOS still needs a gesture: the sound, the mic or the screen lock didn't come back. */
+  function checkNeedsTap() {
+    if (isClosing || rideView.classList.contains('hidden') || document.visibilityState !== 'visible') return;
+    const track = micTrack();
+    const bad = !audioCtx || audioCtx.state !== 'running' || !track || track.readyState === 'ended' || wakeLockDenied;
+    if (bad) {
+      life('needs a tap');
+      resumeTitle.textContent = 'Tap to resume';
+      resumeSub.textContent = 'iPhone paused RiderLink while Safari was hidden.';
+    }
+    resumeOverlay.classList.toggle('hidden', !bad);
+  }
+
+  function showReturnBanner() {
+    returnBanner.classList.remove('hidden');
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => returnBanner.classList.add('hidden'), 8000);
+  }
+
+  function startWatchdog() {
+    clearInterval(watchdog);
+    lastWatchTick = Date.now();
+    watchdog = setInterval(() => {
+      const now = Date.now();
+      // Timers freeze while the page is hidden: a long gap means it was, so resume.
+      if (now - lastWatchTick > 3000 && document.visibilityState === 'visible') resumeAll('timer gap ' + (now - lastWatchTick) + ' ms');
+      lastWatchTick = now;
+      if (++watchTicks % 10 === 0) {
+        const st = player.stats;
+        life('player target ' + Math.round(player.target * 1000) + ' ms, frames ' + st.frames + ', talkspurts ' + st.spurts +
+          ', late ' + st.late + ', dropped ' + st.dropped + '; send gain ' + level.gainDb.toFixed(1) + ' dB');
+      }
+    }, 1000);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (rideView.classList.contains('hidden')) return;
+    if (document.visibilityState === 'hidden') {
+      wasHidden = true;
+      life('page hidden');
+      sendText('ctrl:hidden'); // the Host shows this rider as Away at once
+    } else {
+      life('page visible');
+      sendText('ctrl:visible');
+      if (wasHidden) showReturnBanner();
+      wasHidden = false;
+      resumeAll('visible');
+    }
+  });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted && !rideView.classList.contains('hidden')) reloadAndRejoin('back from the page cache');
+  });
+
+  resumeOverlay.addEventListener('click', () => {
+    // Everything that needs the tap happens before the first await, while the tap still counts.
+    setAudioSession();
+    requestWakeLock();
+    resumeOverlay.classList.add('hidden');
+    const rejoin = rideView.classList.contains('hidden');
+    if (rejoin) { join(tokenInput.value.trim()); return; }
+    if (audioCtx && audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
+    resumeAll('tap');
+  });
+
+  const player = makePlayerClock();
+  const scheduled = []; // { src, at }, oldest first
 
   function playPcmFrame(arrayBuf) {
     if (!audioCtx || arrayBuf.byteLength < 640) return;
@@ -332,22 +694,165 @@
       ch[i] = view.getInt16(i * 2, true) / 32768.0;
     }
     const now = audioCtx.currentTime;
-    if (nextPlayTime < now || nextPlayTime > now + 0.16) {
-      nextPlayTime = now + 0.05;
-    }
+    while (scheduled.length && scheduled[0].at + 0.02 < now) scheduled.shift();
+    const { at, drop } = player.schedule(now);
+    if (drop) return; // backlog at its 180 ms cap: this frame is skipped, the queue plays on
     const src = audioCtx.createBufferSource();
     src.buffer = audioBuf;
     src.connect(audioCtx.destination);
-    src.start(nextPlayTime);
-    nextPlayTime += 0.02;
+    src.start(at);
+    scheduled.push({ src, at });
   }
+
+  // Speech detector (docs/adr/0004): the same rules and numbers as the app's SpeechDetector.kt,
+  // so a hands-free Safari rider only sends (and only ducks the music, and only shows "speaking")
+  // while actually talking. Voice-band sound must be 10 dB over the learned noise floor, hold one
+  // pitch for 60 ms and still be going; each frame goes out 60 ms late so a word starts whole.
+  function makeBiquad(highPass, cutoff, rate) {
+    const w0 = 2 * Math.PI * cutoff / rate, alpha = Math.sin(w0) / (2 * 0.7071), c = Math.cos(w0), a0 = 1 + alpha;
+    const b0 = (highPass ? (1 + c) / 2 : (1 - c) / 2) / a0;
+    const b1 = (highPass ? -(1 + c) : 1 - c) / a0;
+    const a1 = -2 * c / a0, a2 = (1 - alpha) / a0;
+    let z1 = 0, z2 = 0;
+    return {
+      next(x) { const y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b0 * x - a2 * y; return y; },
+      reset() { z1 = 0; z2 = 0; }
+    };
+  }
+
+  function makeSpeechDetector(n, rate) {
+    const ONSET = 3, DELAY = ONSET, HANGOVER = 15, LEARN_FRAMES = 50, LEARN_DB = -38;
+    const MARGIN_DB = 10, MIN_DB = -50, HOLD_DB = 4, STILL_GOING_DB = 6, BLOCK = 5, BLOCKS = 20, BIAS_DB = 1.5;
+    const VOICED = 0.45, SAME_PITCH = 0.10, MIN_PITCH_ENERGY = 1e-3, SILENCE_DB = -120, FULL_SCALE_SQ = 32768 * 32768;
+    const hp = makeBiquad(true, 300, rate), lp = makeBiquad(false, 3400, rate);
+    const half = n / 2, pitch = new Float32Array(n);
+    const minLag = Math.floor(rate / 2 / 400), maxLag = Math.min(half, Math.floor(rate / 2 / 70));
+    const nacfByLag = new Float64Array(maxLag + 2);
+    const blockMins = new Float32Array(BLOCKS);
+    const recentLevels = new Float32Array(ONSET);
+    const delayed = [];
+    for (let i = 0; i <= DELAY; i++) delayed.push(new Int16Array(n));
+    const delayedSpeech = new Array(DELAY + 1).fill(false);
+    let blocksFilled, blockIndex, framesInBlock, blockMin, quietest, framesSeen, open, hangover, run, head;
+    let previousLag, lagBeforePrevious;
+
+    function reset() {
+      hp.reset(); lp.reset(); pitch.fill(0); blockMins.fill(0); recentLevels.fill(0);
+      blocksFilled = 0; blockIndex = 0; framesInBlock = 0; blockMin = Infinity; quietest = Infinity;
+      framesSeen = 0; open = false; hangover = 0; run = 0; head = 0; previousLag = 0; lagBeforePrevious = 0;
+      delayedSpeech.fill(false); delayed.forEach((d) => d.fill(0));
+    }
+
+    function analyse(input) {
+      pitch.copyWithin(0, half, n);
+      let sumSq = 0, pair = 0;
+      for (let i = 0; i < n; i++) {
+        const y = lp.next(hp.next(input[i]));
+        sumSq += y * y;
+        if (i % 2 === 0) pair = y; else pitch[half + (i >> 1)] = (pair + y) * 0.5;
+      }
+      return 10 * Math.log10(sumSq / n / FULL_SCALE_SQ + 1e-12);
+    }
+
+    // The pitch period (in half-rate samples) if this frame has one: a strong normalised
+    // autocorrelation that peaks inside 70-400 Hz, not at its edge. 0 if it has none.
+    function pitchLag() {
+      let energy = 0;
+      for (let k = half; k < n; k++) energy += pitch[k] * pitch[k];
+      if (energy <= MIN_PITCH_ENERGY) return 0;
+      for (let lag = minLag; lag <= maxLag; lag++) {
+        let corr = 0, lagEnergy = 0;
+        for (let k = half; k < n; k++) {
+          const past = pitch[k - lag];
+          corr += pitch[k] * past;
+          lagEnergy += past * past;
+        }
+        nacfByLag[lag] = corr > 0 && lagEnergy > MIN_PITCH_ENERGY ? corr / Math.sqrt(energy * lagEnergy) : 0;
+      }
+      let best = 0, bestLag = 0;
+      for (let lag = minLag + 1; lag < maxLag; lag++) {
+        const v = nacfByLag[lag];
+        if (v > best && v >= nacfByLag[lag - 1] && v >= nacfByLag[lag + 1]) { best = v; bestLag = lag; }
+      }
+      return bestLag > 0 && best >= VOICED ? bestLag : 0;
+    }
+
+    function samePitch(x, y) { return x > 0 && y > 0 && Math.abs(x - y) <= SAME_PITCH * Math.max(x, y); }
+
+    function currentFloor() {
+      if (blocksFilled > 0) {
+        let min = blockMin;
+        for (let i = 0; i < blocksFilled; i++) min = Math.min(min, blockMins[i]);
+        return min + BIAS_DB;
+      }
+      return quietest < Infinity ? quietest + BIAS_DB : SILENCE_DB;
+    }
+
+    function learnFloor(level) {
+      quietest = Math.min(quietest, level);
+      blockMin = Math.min(blockMin, level);
+      if (++framesInBlock === BLOCK) {
+        blockMins[blockIndex] = blockMin;
+        blockIndex = (blockIndex + 1) % BLOCKS;
+        if (blocksFilled < BLOCKS) blocksFilled++;
+        framesInBlock = 0;
+        blockMin = Infinity;
+      }
+    }
+
+    // Takes one frame, writes the frame from DELAY frames ago into output, and says if it's speech.
+    function process(input, output, forceSpeech) {
+      delayed[head].set(input);
+      const level = analyse(input), lag = pitchLag(), floor = currentFloor();
+      const openDb = framesSeen < LEARN_FRAMES ? Math.max(LEARN_DB, floor + MARGIN_DB) : Math.max(floor + MARGIN_DB, MIN_DB);
+      const pitchHeld = samePitch(lag, previousLag) && samePitch(previousLag, lagBeforePrevious);
+      let isSpeech;
+      if (open) {
+        if (level >= openDb - HOLD_DB && pitchHeld) { hangover = HANGOVER; isSpeech = true; }
+        else if (hangover > 0) { hangover--; isSpeech = true; }
+        else { open = false; isSpeech = false; }
+      } else {
+        if (level >= openDb) { recentLevels[run % ONSET] = level; run++; }
+        else run = 0;
+        const stillGoing = level >= Math.max(...recentLevels) - STILL_GOING_DB;
+        isSpeech = run >= ONSET && pitchHeld && stillGoing;
+        if (isSpeech) {
+          open = true; hangover = HANGOVER; run = 0;
+          for (let back = 1; back <= DELAY; back++) delayedSpeech[(head - back + delayed.length) % delayed.length] = true;
+        }
+      }
+      lagBeforePrevious = previousLag;
+      previousLag = lag;
+      delayedSpeech[head] = isSpeech || forceSpeech;
+      learnFloor(level);
+      framesSeen++;
+      const oldest = (head + 1) % delayed.length;
+      output.set(delayed[oldest]);
+      const verdict = delayedSpeech[oldest];
+      head = oldest;
+      return verdict;
+    }
+
+    reset();
+    return { process, reset };
+  }
+
+  const speech = makeSpeechDetector(FRAME_SAMPLES, TARGET_RATE);
+  const level = makeVoiceLevel();
+  const speechPcm = new Int16Array(FRAME_SAMPLES);
+  let speechNeedsReset = true;
 
   function pushMicFloat32(input, inRate) {
     if (!shouldTransmit() || !ws || ws.readyState !== WebSocket.OPEN) {
       resamplePos = 0;
       lastSample = 0;
       frameFill = 0;
+      speechNeedsReset = true; // the mic was off: learn the room again when it comes back
       return;
+    }
+    if (speechNeedsReset) {
+      speech.reset();
+      speechNeedsReset = false;
     }
     const len = input.length;
     if (len === 0) return;
@@ -372,7 +877,10 @@
       const clamped = s < -1 ? -1 : (s > 1 ? 1 : s);
       framePcm[frameFill++] = clamped < 0 ? (clamped * 0x8000) | 0 : (clamped * 0x7FFF) | 0;
       if (frameFill === FRAME_SAMPLES) {
-        ws.send(framePcm.buffer.slice(0));
+        // Push-to-talk held: everything counts. Hands-free: only what the detector calls speech.
+        const isSpeech = speech.process(framePcm, speechPcm, mode === 'ptt');
+        level.process(speechPcm, isSpeech); // a steady level, never clipped
+        if (isSpeech) ws.send(speechPcm.buffer.slice(0));
         frameFill = 0;
       }
       pos += ratio;
@@ -383,12 +891,24 @@
 
   async function startAudio() {
     const AC = window.AudioContext || window.webkitAudioContext;
+    setAudioSession();
     audioCtx = new AC({ latencyHint: 'interactive' });
+    const ctx = audioCtx;
+    ctx.onstatechange = () => life('audio ' + ctx.state);
     if (audioCtx.state === 'suspended') await audioCtx.resume();
 
-    micStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
-    });
+    if (!micStream || !micTrack() || micTrack().readyState === 'ended') {
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+      });
+      const track = micTrack();
+      if (track) {
+        // iOS mutes the mic while the page is hidden and unmutes it by itself on return.
+        track.onmute = () => { micPaused = true; speechNeedsReset = true; life('mic muted'); renderAlert(); };
+        track.onunmute = () => { micPaused = false; speechNeedsReset = true; life('mic unmuted'); renderAlert(); };
+        track.onended = () => life('mic ended');
+      }
+    }
     const source = audioCtx.createMediaStreamSource(micStream);
     const inRate = audioCtx.sampleRate;
 
@@ -418,26 +938,45 @@
     }
   }
 
-  document.getElementById('btnJoin').onclick = async () => {
-    const token = tokenInput.value.trim();
+  async function join(token) {
     if (!/^\d{4}$/.test(token)) {
       joinErr.textContent = 'Enter the 4-digit code shown on the rider\'s phone.';
       return;
     }
     joinErr.textContent = '';
+    // Before the first await, while the tap still counts: the audio session and the screen lock.
+    setAudioSession();
+    requestWakeLock();
     try {
       await startAudio();
       isClosing = false;
       hasOpened = false;
+      connectFailures = 0;
       joinView.classList.add('hidden');
       rideView.classList.remove('hidden');
       renderRing();
+      startWatchdog();
+      life('joined');
       connectWs(token);
     } catch (err) {
       cleanupSession();
       joinErr.textContent = 'Microphone permission is required: ' + (err.message || err);
     }
-  };
+  }
+
+  document.getElementById('btnJoin').onclick = () => join(tokenInput.value.trim());
+
+  // Back from a reload that rejoins (a hung connection): one tap, because iOS needs it for the mic.
+  try {
+    const saved = sessionStorage.getItem('riderlinkRejoin');
+    if (saved) {
+      sessionStorage.removeItem('riderlinkRejoin');
+      tokenInput.value = saved;
+      resumeTitle.textContent = 'Tap to rejoin the ride';
+      resumeSub.textContent = 'The connection got stuck, so the page reloaded.';
+      resumeOverlay.classList.remove('hidden');
+    }
+  } catch (_) {}
 
   ringBtn.addEventListener('click', () => {
     if (mode !== 'hf') return;
@@ -466,16 +1005,14 @@
     renderRing();
   };
 
-  document.getElementById('btnPocket').onclick = async () => {
+  document.getElementById('btnPocket').onclick = () => {
     pocketOverlay.classList.remove('hidden');
-    try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
+    requestWakeLock(); // held since Join; asked again in case iOS let it go
   };
   pocketOverlay.addEventListener('touchend', () => {
     const now = Date.now();
-    if (now - lastPocketTap < 350) {
-      pocketOverlay.classList.add('hidden');
-      try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch (_) {}
-    }
+    // Leaving Pocket mode keeps the screen awake: the lock is released only when the ride ends.
+    if (now - lastPocketTap < 350) pocketOverlay.classList.add('hidden');
     lastPocketTap = now;
   });
 

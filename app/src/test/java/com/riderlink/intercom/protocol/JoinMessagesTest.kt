@@ -44,4 +44,15 @@ class JoinMessagesTest {
         val full = JoinAck(JoinAck.GROUP_FULL, CodecId.PCM16_16K, 0)
         assertTrue(JoinAck.decode(full.encode(), 0, 3)!!.isRefused)
     }
+
+    @Test
+    fun joinAckCarriesTheTwoWayFlag_andAThreeByteOneFromAnOlderHostHasNone() {
+        val ack = JoinAck(3, CodecId.OPUS, 0, JoinAck.FLAG_TWO_WAY)
+        val decoded = JoinAck.decode(ack.encode(), 0, 4)!!
+        assertTrue(decoded.twoWay)
+        assertEquals(ack, decoded)
+        assertTrue(!JoinAck.decode(ack.encode(), 0, 3)!!.twoWay)
+        val refused = JoinAck(JoinAck.GROUP_FULL, CodecId.PCM16_16K, 0, JoinAck.FLAG_TWO_WAY)
+        assertTrue(JoinAck.decode(refused.encode(), 0, 4)!!.let { it.isRefused && it.twoWay })
+    }
 }

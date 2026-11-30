@@ -41,7 +41,7 @@ class LocalHotspotHost(
     ) {
         stop()
         val preExistingIps = NetworkAddressResolver.listFilteredInterfaceIpv4s().map { it.second }.toSet()
-        Log.i(TAG, "Starting LocalOnlyHotspot (pre-existing IPs: $preExistingIps)")
+        com.riderlink.intercom.AppLog.i("Starting LocalOnlyHotspot (pre-existing IPs: $preExistingIps)")
         try {
             wifiManager.startLocalOnlyHotspot(
                 object : WifiManager.LocalOnlyHotspotCallback() {
@@ -70,7 +70,7 @@ class LocalHotspotHost(
                                     stop()
                                     onError("Could not resolve local hotspot IP address")
                                 } else {
-                                    Log.i(TAG, "LocalOnlyHotspot ready: ssid=$ssid, hostIp=$hostIp")
+                                    com.riderlink.intercom.AppLog.i("LocalOnlyHotspot ready: ssid=$ssid, hostIp=$hostIp")
                                     onStarted(HotspotCredentials(ssid, pass, hostIp))
                                 }
                             }
@@ -83,7 +83,7 @@ class LocalHotspotHost(
                         resolveJob = null
                         reservation = null
                         if (wasActive) {
-                            Log.w(TAG, "LocalOnlyHotspot stopped unexpectedly by system")
+                            com.riderlink.intercom.AppLog.w("LocalOnlyHotspot stopped unexpectedly by system")
                             onStoppedUnexpectedly?.invoke()
                         }
                     }
@@ -98,7 +98,7 @@ class LocalHotspotHost(
                             ERROR_INCOMPATIBLE_MODE -> "Turn off existing Wi-Fi/Hotspot before starting"
                             else -> "Hotspot failed (code $reason)"
                         }
-                        Log.w(TAG, "LocalOnlyHotspot failed: $detail")
+                        com.riderlink.intercom.AppLog.w("LocalOnlyHotspot failed: $detail")
                         onError(detail)
                     }
                 },
@@ -115,6 +115,7 @@ class LocalHotspotHost(
         resolveJob?.cancel()
         resolveJob = null
         val res = reservation
+        if (res != null) com.riderlink.intercom.AppLog.i("Closing LocalOnlyHotspot (asked by the ride)")
         // Clear reservation before close() so intentional stop does not fire onStoppedUnexpectedly.
         reservation = null
         try {
@@ -149,7 +150,7 @@ class LocalHotspotHost(
             delay(200L)
         }
         val fallback = LanFallbackConnector.findLocalIpv4()
-        Log.w(TAG, "Falling back to LAN IP after SoftAP poll: $fallback")
+        com.riderlink.intercom.AppLog.w("Falling back to LAN IP after SoftAP poll: $fallback")
         return fallback
     }
 

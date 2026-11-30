@@ -6,3 +6,10 @@ app/build/
 *.iml
 *.jks
 *.keystore
+
+# NDK build output (native Opus, spec B2)
+.cxx/
+
+# Kotlin compiler cache and local Claude Code files (worktrees, test APKs, personal skills)
+.kotlin/
+.claude/

@@ -17,6 +17,12 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // First run: show the guide instead; it opens Home again when finished or skipped.
+        if (OnboardingActivity.shouldShow(this)) {
+            OnboardingActivity.start(this)
+            finish()
+            return
+        }
         binding = ActivityHomeBinding.inflate(layoutInflater)
         setContentView(binding.root)
         binding.root.applySystemBarInsets()
@@ -34,12 +40,17 @@ class HomeActivity : AppCompatActivity() {
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
+        binding.btnShareRideLog.setOnClickListener { RideLogShare.share(this, RiderLinkApp.from(this).voice.recording) }
     }
 
     override fun onResume() {
         super.onResume()
         refreshBatteryBanner()
         renderRiderName()
+        // The ride logger's last ride, for testers (ticket 21).
+        val recording = RiderLinkApp.from(this).voice.recording
+        binding.btnShareRideLog.visibility =
+            if (recording.enabled && recording.lastFinishedRide() != null) android.view.View.VISIBLE else android.view.View.GONE
     }
 
     private fun renderRiderName() {
@@ -64,13 +75,13 @@ class HomeActivity : AppCompatActivity() {
     private fun refreshBatteryBanner() {
         val exempt = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(this)
         if (exempt) {
-            binding.dotBatteryStatus.setBackgroundColor(
+            binding.dotBatteryStatus.backgroundTintList = android.content.res.ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.live_emerald)
             )
             binding.txtBatteryStatus.setText(R.string.battery_ready)
             binding.txtBatteryAction.text = ""
         } else {
-            binding.dotBatteryStatus.setBackgroundColor(
+            binding.dotBatteryStatus.backgroundTintList = android.content.res.ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.signal_amber)
             )
             binding.txtBatteryStatus.setText(R.string.battery_setup_needed)

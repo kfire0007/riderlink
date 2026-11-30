@@ -2,10 +2,13 @@ package com.riderlink.intercom.ride.adapters
 
 import com.riderlink.intercom.network.LinkState
 import com.riderlink.intercom.network.UdpAudioTransport
+import com.riderlink.intercom.music.MusicLevel
 import com.riderlink.intercom.protocol.CodecId
 import com.riderlink.intercom.protocol.ControlCode
 import com.riderlink.intercom.protocol.JoinAck
 import com.riderlink.intercom.protocol.JoinRequest
+import com.riderlink.intercom.protocol.MusicCommand
+import com.riderlink.intercom.protocol.MusicPref
 import com.riderlink.intercom.protocol.PacketHeader
 import com.riderlink.intercom.protocol.RosterSync
 import com.riderlink.intercom.protocol.SenderId
@@ -48,9 +51,19 @@ private class UdpPeerLink(private val io: Executor) : PeerLink {
         val code = when (control) {
             PeerControl.ON_CALL -> ControlCode.PEER_ON_CALL
             PeerControl.CALL_ENDED -> ControlCode.PEER_CALL_ENDED
-            PeerControl.MUTED, PeerControl.UNMUTED -> return // not part of the UDP protocol yet
+            PeerControl.MUTED, PeerControl.UNMUTED, PeerControl.AWAY, PeerControl.BACK -> return // not part of the UDP protocol yet
         }
         io.execute { runCatching { transport.sendControl(code) } }
+    }
+
+    override fun sendMusicPref(level: MusicLevel, onSpeaker: Boolean, recording: Boolean) {
+        val payload = MusicPref(muted = level == MusicLevel.OFF, volume = level.wireVolume, onSpeaker = onSpeaker, recording = recording).encode()
+        io.execute { runCatching { transport.sendControl(ControlCode.MUSIC_PREF, payload) } }
+    }
+
+    override fun sendMusicCommand(command: MusicCommand) {
+        val payload = command.encode()
+        io.execute { runCatching { transport.sendControl(ControlCode.MUSIC_CMD, payload) } }
     }
 
     override fun sayGoodbye() {
@@ -69,7 +82,7 @@ private class UdpPeerLink(private val io: Executor) : PeerLink {
 
     fun listener(events: LinkEvents) = object : UdpAudioTransport.Listener {
         override fun onAudioPacket(header: PacketHeader, payload: ByteArray, offset: Int, length: Int) {
-            events.onVoice(this@UdpPeerLink, header.codecId, header.sequenceNumber, payload, offset, length)
+            events.onVoice(this@UdpPeerLink, header.codecId, header.sequenceNumber, header.timestampMs, payload, offset, length)
         }
 
         override fun onControlPacket(
@@ -96,11 +109,14 @@ private class UdpPeerLink(private val io: Executor) : PeerLink {
             if (!joinAcked.compareAndSet(false, true)) return
             if (ack.wasRemoved) {
                 events.onRejected(this@UdpPeerLink, "The rider removed you from this ride.")
+            } else if (ack.isRefused && ack.twoWay) {
+                events.onRejected(this@UdpPeerLink, "This is a two-way ride: it already has its two riders. Ask the host to start a group ride.")
             } else if (ack.isRefused) {
                 events.onRejected(this@UdpPeerLink, "The group is full. Ask the rider to remove someone, then try again.")
             } else {
                 transport.senderId = ack.assignedSenderId.toByte()
                 if (ack.codecId == CodecId.OPUS) codecId = CodecId.OPUS
+                events.onRideKind(this@UdpPeerLink, if (ack.twoWay) com.riderlink.intercom.ride.RideKind.TWO_WAY else com.riderlink.intercom.ride.RideKind.GROUP)
             }
         }
 

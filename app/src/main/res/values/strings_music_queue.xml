@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Queue sheet (MusicQueueSheet): the Host sees the group music queue and picks a song -->
+    <plurals name="music_queue_title">
+        <item quantity="one">Queue · %1$d song</item>
+        <item quantity="other">Queue · %1$d songs</item>
+    </plurals>
+    <string name="music_queue_search_hint">Search the queue</string>
+    <string name="music_queue_empty">No songs in the queue yet. Add music to play it to the whole group.</string>
+    <string name="music_queue_no_match">No songs match that search.</string>
+    <string name="music_queue_add">Add music</string>
+    <string name="music_queue_clear">Clear all</string>
+    <string name="music_queue_clear_title">Clear the queue?</string>
+    <string name="music_queue_clear_message">Every song leaves the queue and the group music stops.</string>
+    <string name="music_queue_clear_confirm">Clear all</string>
+    <string name="music_queue_cancel">Cancel</string>
+    <string name="music_queue_playing">Playing now</string>
+    <string name="music_queue_paused">Paused</string>
+    <string name="music_queue_remove">Remove %1$s</string>
+    <string name="music_queue_drag">Drag to move %1$s</string>
+</resources>

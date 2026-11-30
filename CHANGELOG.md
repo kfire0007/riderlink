@@ -2,6 +2,32 @@
 
 All notable changes to **RiderLink** are documented here.
 
+## [Unreleased]
+### Added (Phase 2 Milestone 3: group music)
+- **Group music:**
+  - The Host can add songs, or a whole folder, from its phone ("Add music" on the ride screen) and play them to the whole group, with previous, play/pause and next. Any format the phone plays works (MP3, M4A/AAC, FLAC, OGG, WAV).
+  - RiderLink plays the songs in its own mini player and streams them through a ½-second buffer, so a song is never loaded into memory whole.
+  - Every rider, Safari and v0.1.x riders included, hears the music inside the voice stream they already get.
+  - [ADR 0003](docs/adr/0003-group-music-through-the-host-mix.md) covers the design.
+- **Music levels:** each rider picks Off, Low, Medium or Full for themselves, iPhone Safari riders included; Peers tell the Host with a new `MUSIC_PREF` message, repeated every few seconds.
+- **Ducking:** music drops to 20% as soon as anyone talks and comes back about a second after they stop, smoothly and without clicks, and stays down through a gap between songs.
+- **Now playing:** every rider sees the song title on the ride screen. It rides along in `ROSTER_SYNC` as an optional trailer that older apps ignore.
+- While music plays the Host sends Opus at 40 kbps instead of 24, for radio-quality music at 16 kHz.
+
+### Fixed
+- **The ride was silent in Bluetooth earbuds when the call volume was low.** RiderLink plays voice and music through the call volume, not the media volume. The volume keys now set the call volume on the ride screen, and a warning shows when it's below 40% (tap it to open the volume slider).
+- **The ride notification was redrawn about 50 times a second** (every speaking badge and level change), more than Android allows, so it dropped most of them. It now updates only when the connection or mute state it shows changes.
+
+### Changed (speech detection, [ADR 0004](docs/adr/0004-speech-detection-on-each-sender.md))
+- **Only speech is sent.** Each phone, and the Safari page, now runs a speech detector instead of the old noise gate. Room noise, fans, breathing, rustling, taps and wind no longer reach the other riders, no longer duck the music, and no longer show you as "speaking".
+- **Mic sensitivity (Low / Normal / High) replaces the Wind gate slider.** It's remembered on each phone and shown in Push-to-talk mode too.
+- Android's noise suppressor is switched on where the phone has it.
+- Voice reaches the others 60 ms later than before, so that the first syllable of a sentence isn't cut off.
+- Taps and handling on the earbuds no longer count as speech. On phones a small speech model (Silero VAD v6.2.3, MIT, on ONNX Runtime 1.31.1) makes the final call; without it, a sound must hold one pitch for 60 ms, as a vowel does. The APK grows by about 15 MB, and keeps only the 64-bit ARM library.
+- A phone playing through its speaker no longer ducks the music: its mic hears the music itself. Peers tell the Host in a third `MUSIC_PREF` byte.
+- The diagnostics drawer shows your mic's noise floor, voice level and whether it counts as speaking.
+- Riders still on v0.2 keep the old gate until they update.
+
 ## [0.2.0] - 2026-11-28
 ### Added (Phase 2 Milestone 1: group intercom)
 - **Group rides:**
