@@ -13,7 +13,8 @@ import kotlin.math.sqrt
 enum class MicSensitivity(val marginDb: Float, val minLevelDb: Float) {
     LOW(14f, -46f),
     NORMAL(10f, -50f),
-    HIGH(6f, -54f);
+    HIGH(6f, -54f),
+    ALWAYS_OPEN(0f, -120f);
 
     companion object {
         val DEFAULT = NORMAL
@@ -98,6 +99,11 @@ class SpeechDetector(
 
     private val highPass = Biquad.highPass(BAND_LOW_HZ, sampleRate)
     private val lowPass = Biquad.lowPass(BAND_HIGH_HZ, sampleRate)
+    private val hfHighPass = Biquad.highPass(HF_CUTOFF_HZ, sampleRate)
+    private var narrowbandCount = 0
+    private var widebandCount = 0
+    private val isNarrowband: Boolean
+        get() = narrowbandCount >= NARROWBAND_MIN_FRAMES && narrowbandCount > widebandCount * 2
 
     // Pitch: the band-passed signal at half rate, previous frame then current frame.
     private val half = frameSamples / 2
@@ -154,6 +160,9 @@ class SpeechDetector(
     fun reset() {
         highPass.reset()
         lowPass.reset()
+        hfHighPass.reset()
+        narrowbandCount = 0
+        widebandCount = 0
         pitch.fill(0f)
         blockMins.fill(0f)
         blocksFilled = 0
@@ -200,10 +209,17 @@ class SpeechDetector(
 
         val lag = if (voiced) lastPitchLag else 0
         lastPitchHeld = pitchHeld(lag)
-        val voiceModel = model
+        var voiceModel = model
         val probability = if (voiceModel != null) {
-            voiceModel.feed(input, frameSamples)
-            voiceModel.speechProbability
+            try {
+                voiceModel.feed(input, frameSamples)
+                voiceModel.speechProbability
+            } catch (t: Throwable) {
+                com.riderlink.intercom.AppLog.w("Speech model failed; falling back to pitch rules: ${t.message}")
+                model = null
+                voiceModel = null
+                0f
+            }
         } else {
             0f
         }
@@ -211,8 +227,9 @@ class SpeechDetector(
         var isSpeech: Boolean
         if (open) {
             // Only the voice going on keeps it open: loud, and the model (or the held pitch) says voice.
+            val narrowbandHold = isNarrowband && (pitchHeld(lag) || level >= floor + s.marginDb + NARROWBAND_HOLD_BOOST_DB)
             val carriesOn = level >= openDb - HOLD_DB &&
-                (if (voiceModel != null) probability >= MODEL_HOLD else pitchHeld(lag))
+                (if (voiceModel != null) probability >= MODEL_HOLD || narrowbandHold else pitchHeld(lag))
             if (carriesOn) {
                 hangover = HANGOVER_FRAMES
                 isSpeech = true
@@ -230,8 +247,12 @@ class SpeechDetector(
             } else {
                 candidateRun = 0
             }
+            val narrowbandOn = isNarrowband && (
+                (pitchHeld(lag) && stillGoing(level)) ||
+                    (candidateRun >= NARROWBAND_SNR_ONSET_FRAMES && level >= floor + s.marginDb + NARROWBAND_SNR_BOOST_DB)
+                )
             isSpeech = candidateRun >= ONSET_FRAMES &&
-                (if (voiceModel != null) probability >= MODEL_ON else pitchHeld(lag) && stillGoing(level))
+                (if (voiceModel != null) probability >= MODEL_ON || narrowbandOn else pitchHeld(lag) && stillGoing(level))
             if (isSpeech) {
                 open = true
                 hangover = HANGOVER_FRAMES
@@ -259,10 +280,14 @@ class SpeechDetector(
     private fun analyse(input: ShortArray): Float {
         System.arraycopy(pitch, half, pitch, 0, half)
         var sumSq = 0.0
+        var hfSumSq = 0.0
         var pair = 0f
         for (i in 0 until frameSamples) {
-            val y = lowPass.next(highPass.next(input[i].toFloat()))
+            val raw = input[i].toFloat()
+            val y = lowPass.next(highPass.next(raw))
+            val hf = hfHighPass.next(raw)
             sumSq += (y * y).toDouble()
+            hfSumSq += (hf * hf).toDouble()
             if (i % 2 == 0) {
                 pair = y
             } else {
@@ -271,6 +296,10 @@ class SpeechDetector(
         }
         val meanSquare = sumSq / frameSamples / FULL_SCALE_SQ
         val db = (10.0 * log10(meanSquare + 1e-12)).toFloat()
+        if (db >= -40f && sumSq > 0.0) {
+            val hfRatio = hfSumSq / sumSq
+            if (hfRatio < NARROWBAND_HF_RATIO) narrowbandCount++ else widebandCount++
+        }
         levelDb = db
         return db
     }
@@ -412,6 +441,12 @@ class SpeechDetector(
 
         private const val BAND_LOW_HZ = 300
         private const val BAND_HIGH_HZ = 3400
+        private const val HF_CUTOFF_HZ = 4000
+        private const val NARROWBAND_HF_RATIO = 0.005
+        private const val NARROWBAND_MIN_FRAMES = 3
+        private const val NARROWBAND_SNR_ONSET_FRAMES = 4
+        private const val NARROWBAND_SNR_BOOST_DB = 6f
+        private const val NARROWBAND_HOLD_BOOST_DB = 4f
         private const val MIN_PITCH_HZ = 70
         private const val MAX_PITCH_HZ = 400
         private const val VOICED_NACF = 0.45f

@@ -57,6 +57,9 @@ class MixEncoders(
     @Volatile var struggling: Boolean = false
         private set
 
+    /** Per worker: slots of riders who left, whose encoder that worker still has to free. */
+    private val removedSlots = Array(workers) { java.util.concurrent.ConcurrentLinkedQueue<Slot>() }
+
     private val threads = List(workers) { w ->
         Thread({ workLoop(w) }, "RiderLink-MixEnc-$w").apply {
             isDaemon = true
@@ -93,9 +96,6 @@ class MixEncoders(
             }
         }
     }
-
-    /** Per worker: slots of riders who left, whose encoder that worker still has to free. */
-    private val removedSlots = Array(workers) { java.util.concurrent.ConcurrentLinkedQueue<Slot>() }
 
     /** Hands one frame of [rider]'s mix to its worker. [pcm] may be reused as soon as this returns. */
     fun submit(rider: Any, pcm: ShortArray) {
@@ -166,6 +166,7 @@ class MixEncoders(
         while (true) {
             try {
                 wake[w].acquire()
+                wake[w].drainPermits()
             } catch (_: InterruptedException) {
                 return
             }

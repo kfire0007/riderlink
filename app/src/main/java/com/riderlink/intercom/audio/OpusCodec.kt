@@ -6,6 +6,8 @@ import io.github.jaredmdobson.concentus.OpusDecoder
 import io.github.jaredmdobson.concentus.OpusEncoder
 import io.github.jaredmdobson.concentus.OpusException
 import io.github.jaredmdobson.concentus.OpusSignal
+import java.lang.ref.Reference
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Opus voice for one stream, 16 kHz mono, 20 ms frames.
@@ -40,7 +42,14 @@ class OpusCodec(
     fun setBitrate(bps: Int) {
         bitrate = bps
         if (isNative) {
-            if (nativeEncoder != 0L) NativeOpus.encoderSetBitrate(nativeEncoder, bps)
+            val h = nativeEncoder.get()
+            if (h != 0L) {
+                try {
+                    NativeOpus.encoderSetBitrate(h, bps)
+                } finally {
+                    Reference.reachabilityFence(this)
+                }
+            }
         } else {
             concentusEncoder.setBitrate(bps)
         }
@@ -48,17 +57,31 @@ class OpusCodec(
 
     // --- libopus ------------------------------------------------------------------------------
 
-    private var nativeEncoder = 0L
-    private var nativeDecoder = 0L
+    private val nativeEncoder = AtomicLong(0L)
+    private val nativeDecoder = AtomicLong(0L)
 
     private fun encoderHandle(): Long {
-        if (nativeEncoder == 0L) nativeEncoder = NativeOpus.encoderCreate(bitrate, complexity, EXPECTED_LOSS_PERCENT)
-        return nativeEncoder
+        val current = nativeEncoder.get()
+        if (current != 0L) return current
+        val created = NativeOpus.encoderCreate(bitrate, complexity, EXPECTED_LOSS_PERCENT)
+        if (created == 0L) return 0L
+        if (!nativeEncoder.compareAndSet(0L, created)) {
+            NativeOpus.encoderDestroy(created)
+            return nativeEncoder.get()
+        }
+        return created
     }
 
     private fun decoderHandle(): Long {
-        if (nativeDecoder == 0L) nativeDecoder = NativeOpus.decoderCreate()
-        return nativeDecoder
+        val current = nativeDecoder.get()
+        if (current != 0L) return current
+        val created = NativeOpus.decoderCreate()
+        if (created == 0L) return 0L
+        if (!nativeDecoder.compareAndSet(0L, created)) {
+            NativeOpus.decoderDestroy(created)
+            return nativeDecoder.get()
+        }
+        return created
     }
 
     // --- Concentus (desktop tests, fallback) ---------------------------------------------------
@@ -82,9 +105,14 @@ class OpusCodec(
 
     override fun encode(pcm: ShortArray, sampleCount: Int, outBytes: ByteArray, outOffset: Int): Int {
         if (isNative) {
+            if (sampleCount != AudioConfig.SAMPLES_PER_FRAME || pcm.size < sampleCount || outOffset !in 0..outBytes.size) return 0
             val h = encoderHandle()
             if (h == 0L) return 0
-            return NativeOpus.encode(h, pcm, outBytes, outOffset, outBytes.size - outOffset).coerceAtLeast(0)
+            return try {
+                NativeOpus.encode(h, pcm, outBytes, outOffset, outBytes.size - outOffset).coerceAtLeast(0)
+            } finally {
+                Reference.reachabilityFence(this)
+            }
         }
         return try {
             concentusEncoder.encode(pcm, 0, sampleCount, outBytes, outOffset, outBytes.size - outOffset)
@@ -110,7 +138,15 @@ class OpusCodec(
         val n = AudioConfig.SAMPLES_PER_FRAME
         val got = if (isNative) {
             val h = decoderHandle()
-            if (h == 0L) -1 else NativeOpus.decode(h, inBytes, inOffset, length, outPcm, fec)
+            if (h == 0L) {
+                -1
+            } else {
+                try {
+                    NativeOpus.decode(h, inBytes, inOffset, length, outPcm, fec)
+                } finally {
+                    Reference.reachabilityFence(this)
+                }
+            }
         } else {
             try {
                 concentusDecoder.decode(inBytes, inOffset, length, outPcm, 0, n, fec)
@@ -127,8 +163,10 @@ class OpusCodec(
 
     /** Frees the native encoder and decoder. The codec mustn't be used afterwards. */
     fun close() {
-        if (nativeEncoder != 0L) { NativeOpus.encoderDestroy(nativeEncoder); nativeEncoder = 0L }
-        if (nativeDecoder != 0L) { NativeOpus.decoderDestroy(nativeDecoder); nativeDecoder = 0L }
+        val enc = nativeEncoder.getAndSet(0L)
+        if (enc != 0L) NativeOpus.encoderDestroy(enc)
+        val dec = nativeDecoder.getAndSet(0L)
+        if (dec != 0L) NativeOpus.decoderDestroy(dec)
     }
 
     @Suppress("ProtectedInFinal", "unused")

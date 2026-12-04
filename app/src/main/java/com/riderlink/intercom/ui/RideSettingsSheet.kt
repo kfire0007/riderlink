@@ -72,6 +72,7 @@ class RideSettingsSheet(
         if (binding.toggleTalkMode.checkedButtonId != mode) binding.toggleTalkMode.check(mode)
         val sensitivity = SENSITIVITY_BUTTONS.getValue(talk.micSensitivity)
         if (binding.toggleMicSensitivity.checkedButtonId != sensitivity) binding.toggleMicSensitivity.check(sensitivity)
+        binding.txtMicSensitivityDesc.setText(SENSITIVITY_DESCS.getValue(talk.micSensitivity))
         rendering = false
     }
 
@@ -79,7 +80,15 @@ class RideSettingsSheet(
         val SENSITIVITY_BUTTONS = mapOf(
             MicSensitivity.LOW to R.id.btnMicLow,
             MicSensitivity.NORMAL to R.id.btnMicNormal,
-            MicSensitivity.HIGH to R.id.btnMicHigh
+            MicSensitivity.HIGH to R.id.btnMicHigh,
+            MicSensitivity.ALWAYS_OPEN to R.id.btnMicAlwaysOpen
+        )
+
+        val SENSITIVITY_DESCS = mapOf(
+            MicSensitivity.LOW to R.string.mic_sensitivity_desc_low,
+            MicSensitivity.NORMAL to R.string.mic_sensitivity_desc_normal,
+            MicSensitivity.HIGH to R.string.mic_sensitivity_desc_high,
+            MicSensitivity.ALWAYS_OPEN to R.string.mic_sensitivity_desc_always_open
         )
     }
 }

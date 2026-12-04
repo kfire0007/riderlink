@@ -29,13 +29,11 @@ interface SpeechModel : AutoCloseable {
  */
 class SileroSpeechModel(modelBytes: ByteArray) : SpeechModel {
     private val env = OrtEnvironment.getEnvironment()
-    private val session: OrtSession = env.createSession(
-        modelBytes,
-        OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(1)
-            setInterOpNumThreads(1)
-        }
-    )
+    private val session: OrtSession = OrtSession.SessionOptions().use { opts ->
+        opts.setIntraOpNumThreads(1)
+        opts.setInterOpNumThreads(1)
+        env.createSession(modelBytes, opts)
+    }
 
     private val pending = FloatArray(WINDOW)
     private var pendingCount = 0
@@ -52,8 +50,8 @@ class SileroSpeechModel(modelBytes: ByteArray) : SpeechModel {
         for (i in 0 until count) {
             pending[pendingCount++] = samples[i] / 32768f
             if (pendingCount == WINDOW) {
-                run()
                 pendingCount = 0
+                run()
             }
         }
     }

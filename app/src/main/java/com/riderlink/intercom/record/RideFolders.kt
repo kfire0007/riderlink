@@ -12,13 +12,26 @@ class RideFolders(private val root: File, private val keep: Int = KEEP_RIDES) {
 
     /** Creates the folder for a ride starting at [startMs], first removing all but the newest [keep] - 1. */
     fun create(startMs: Long): File {
+        val dir = createDirOnly(startMs)
+        pruneOld(exclude = dir)
+        return dir
+    }
+
+    /** Creates only the new ride folder without pruning old rides (call [pruneOld] off the main thread). */
+    fun createDirOnly(startMs: Long): File {
         root.mkdirs()
-        rides().dropLast((keep - 1).coerceAtLeast(0)).forEach { it.deleteRecursively() }
         var dir = File(root, name(startMs))
         var n = 2
         while (dir.exists()) dir = File(root, name(startMs) + "-" + n++)
         dir.mkdirs()
         return dir
+    }
+
+    /** Removes all but the newest [keep] rides, never deleting [exclude]. */
+    fun pruneOld(exclude: File? = null) {
+        val old = rides().filter { it != exclude }
+        val dropCount = (old.size - (keep - 1).coerceAtLeast(0)).coerceAtLeast(0)
+        old.take(dropCount).forEach { it.deleteRecursively() }
     }
 
     /** Ride folders, oldest first. */

@@ -27,6 +27,7 @@ class OnboardingActivity : AppCompatActivity() {
     private lateinit var binding: ActivityOnboardingBinding
     private var step = STEP_PERMISSIONS
     private var askedPermissions = false
+    private var headsetDialog: AlertDialog? = null
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -56,7 +57,8 @@ class OnboardingActivity : AppCompatActivity() {
         }
         binding.btnAllowPermissions.setOnClickListener { requestPermissions() }
         binding.btnChoosingHeadset.setOnClickListener {
-            AlertDialog.Builder(this)
+            headsetDialog?.dismiss()
+            headsetDialog = AlertDialog.Builder(this)
                 .setTitle(R.string.headset_advice_title)
                 .setMessage(R.string.headset_advice)
                 .setPositiveButton(R.string.close_label, null)
@@ -66,7 +68,7 @@ class OnboardingActivity : AppCompatActivity() {
             runCatching {
                 startActivity(BatteryOptimizationHelper.createRequestExemptionIntent(this))
             }.onFailure {
-                startActivity(BatteryOptimizationHelper.createAppSettingsIntent(this))
+                runCatching { startActivity(BatteryOptimizationHelper.createAppSettingsIntent(this)) }
             }
         }
 
@@ -83,6 +85,12 @@ class OnboardingActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_STEP, step)
         outState.putBoolean(STATE_ASKED, askedPermissions)
+    }
+
+    override fun onDestroy() {
+        headsetDialog?.dismiss()
+        headsetDialog = null
+        super.onDestroy()
     }
 
     private fun showStep(target: Int) {
@@ -113,7 +121,7 @@ class OnboardingActivity : AppCompatActivity() {
         }
         if (blocked) {
             // Android stops showing the prompt after repeated denials; the rest is in App info.
-            startActivity(BatteryOptimizationHelper.createAppSettingsIntent(this))
+            runCatching { startActivity(BatteryOptimizationHelper.createAppSettingsIntent(this)) }
         } else {
             permissionLauncher.launch(missing.toTypedArray())
         }

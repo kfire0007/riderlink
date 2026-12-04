@@ -57,7 +57,12 @@ private class UdpPeerLink(private val io: Executor) : PeerLink {
     }
 
     override fun sendMusicPref(level: MusicLevel, onSpeaker: Boolean, recording: Boolean) {
-        val payload = MusicPref(muted = level == MusicLevel.OFF, volume = level.wireVolume, onSpeaker = onSpeaker, recording = recording).encode()
+        sendMusicPref(if (level == MusicLevel.OFF) 0 else level.wireVolume, onSpeaker, recording)
+    }
+
+    override fun sendMusicPref(volume: Int, onSpeaker: Boolean, recording: Boolean) {
+        val clamped = volume.coerceIn(0, 100)
+        val payload = MusicPref(muted = clamped <= 0, volume = clamped, onSpeaker = onSpeaker, recording = recording).encode()
         io.execute { runCatching { transport.sendControl(ControlCode.MUSIC_PREF, payload) } }
     }
 
@@ -93,13 +98,17 @@ private class UdpPeerLink(private val io: Executor) : PeerLink {
             length: Int
         ) {
             when (controlCode) {
-                ControlCode.JOIN_ACK -> Unit
+                ControlCode.JOIN_ACK -> {
+                    if (header.senderId != SenderId.HOST_RIDER) return
+                }
                 ControlCode.ROSTER_SYNC -> {
+                    if (header.senderId != SenderId.HOST_RIDER) return
                     val roster = RosterSync.decode(payload, offset, length) ?: return
                     events.onRoster(this@UdpPeerLink, roster, transport.senderId.toInt() and 0xFF)
                     return
                 }
                 ControlCode.HOST_KICK_PEER -> {
+                    if (header.senderId != SenderId.HOST_RIDER) return
                     events.onRemoved(this@UdpPeerLink)
                     return
                 }
@@ -151,7 +160,7 @@ class UdpHostDialer(
     private val joinTimer = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "RiderLink-Join").apply { isDaemon = true }
     }
-    private var joinTask: ScheduledFuture<*>? = null
+    private val joinTaskRef = java.util.concurrent.atomic.AtomicReference<ScheduledFuture<*>?>(null)
 
     override fun dial(
         hostIp: String,
@@ -165,9 +174,11 @@ class UdpHostDialer(
         val udp = UdpAudioTransport(SenderId.OBR, sessionToken, link.listener(events))
         link.transport = udp
         try {
+            val peerAddr = parseNumericIpv4(hostIp)?.let { InetSocketAddress(it, port) }
+                ?: InetSocketAddress(hostIp, port)
             udp.start(
                 localPort = 0,
-                initialPeer = InetSocketAddress(hostIp, port),
+                initialPeer = peerAddr,
                 boundNetwork = (network as? AndroidBoundNetwork)?.network
             )
         } catch (e: Exception) {
@@ -180,8 +191,7 @@ class UdpHostDialer(
     }
 
     override fun hangUp() {
-        joinTask?.cancel(false)
-        joinTask = null
+        joinTaskRef.getAndSet(null)?.cancel(false)
         transport?.stop()
         transport = null
     }
@@ -189,15 +199,31 @@ class UdpHostDialer(
     private fun startJoinHandshake(link: UdpPeerLink, udp: UdpAudioTransport) {
         val request = identity().encode()
         var attempts = 0
-        joinTask?.cancel(false)
-        joinTask = joinTimer.scheduleWithFixedDelay({
+        joinTaskRef.getAndSet(null)?.cancel(false)
+        val taskRef = java.util.concurrent.atomic.AtomicReference<ScheduledFuture<*>?>(null)
+        val task = joinTimer.scheduleWithFixedDelay({
             if (link.joinAcked.get() || attempts >= JOIN_ATTEMPTS) {
-                joinTask?.cancel(false)
+                taskRef.get()?.cancel(false)
+                joinTaskRef.compareAndSet(taskRef.get(), null)
                 return@scheduleWithFixedDelay
             }
             attempts++
             io.execute { runCatching { udp.sendControl(ControlCode.JOIN_REQ, request) } }
         }, 0L, JOIN_RETRY_MS, TimeUnit.MILLISECONDS)
+        taskRef.set(task)
+        joinTaskRef.set(task)
+    }
+
+    private fun parseNumericIpv4(ip: String): java.net.InetAddress? {
+        val parts = ip.split('.')
+        if (parts.size != 4) return null
+        val bytes = ByteArray(4)
+        for (i in 0 until 4) {
+            val v = parts[i].toIntOrNull() ?: return null
+            if (v !in 0..255) return null
+            bytes[i] = v.toByte()
+        }
+        return runCatching { java.net.InetAddress.getByAddress(ip, bytes) }.getOrNull()
     }
 
     private companion object {

@@ -41,10 +41,14 @@ class IntercomForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Always promote first: a service started with startForegroundService must do so promptly.
-        promoteToForeground()
+        if (!promoteToForeground()) return START_NOT_STICKY
         when (intent?.action) {
             ACTION_STOP_RIDE -> app.ride.end()
             ACTION_TOGGLE_MUTE -> app.voice.toggleMute()
+        }
+        if (app.ride.state.value.isIdle) {
+            stopKeepingAlive()
+            return START_NOT_STICKY
         }
         if (!watching) {
             watching = true
@@ -81,7 +85,7 @@ class IntercomForegroundService : Service() {
         stopSelf()
     }
 
-    private fun promoteToForeground() {
+    private fun promoteToForeground(): Boolean {
         val ride = app.ride.state.value
         val notification = notificationController.build(
             isConnected = ride.anyLinked,
@@ -101,7 +105,28 @@ class IntercomForegroundService : Service() {
         } else {
             0
         }
-        ServiceCompat.startForeground(this, NotificationController.NOTIFICATION_ID, notification, serviceType)
+        return try {
+            ServiceCompat.startForeground(this, NotificationController.NOTIFICATION_ID, notification, serviceType)
+            true
+        } catch (se: SecurityException) {
+            val fallbackType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            } else {
+                0
+            }
+            try {
+                ServiceCompat.startForeground(this, NotificationController.NOTIFICATION_ID, notification, fallbackType)
+                true
+            } catch (e: Exception) {
+                com.riderlink.intercom.AppLog.w("Foreground service promotion failed: ${e.message}")
+                stopSelf()
+                false
+            }
+        } catch (e: Exception) {
+            com.riderlink.intercom.AppLog.w("Foreground service start not allowed: ${e.message}")
+            stopSelf()
+            false
+        }
     }
 
     companion object {

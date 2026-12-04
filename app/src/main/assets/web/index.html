@@ -603,12 +603,14 @@
       if (audioCtx && audioCtx.state !== 'running' && audioCtx.state !== 'closed') {
         await Promise.race([audioCtx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
       }
+      if (isClosing) return;
       const track = micTrack();
       const micEnded = !track || track.readyState === 'ended';
       if (!audioCtx || audioCtx.state !== 'running' || micEnded) {
         life('rebuilding audio (audio ' + (audioCtx && audioCtx.state) + ', mic ' + (micEnded ? 'ended' : 'live') + ')');
         try { await rebuildAudio(!micEnded); } catch (e) { life('rebuild failed: ' + (e && e.message)); }
       }
+      if (isClosing) return;
       nextPlayTime = 0;
       player.reset();
       speechNeedsReset = true;
@@ -896,11 +898,13 @@
     const ctx = audioCtx;
     ctx.onstatechange = () => life('audio ' + ctx.state);
     if (audioCtx.state === 'suspended') await audioCtx.resume();
+    if (isClosing) { cleanupSession(); throw new Error('closed'); }
 
     if (!micStream || !micTrack() || micTrack().readyState === 'ended') {
       micStream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
       });
+      if (isClosing) { cleanupSession(); throw new Error('closed'); }
       const track = micTrack();
       if (track) {
         // iOS mutes the mic while the page is hidden and unmutes it by itself on return.
@@ -926,6 +930,7 @@
       } finally {
         URL.revokeObjectURL(blobUrl);
       }
+      if (isClosing) { cleanupSession(); throw new Error('closed'); }
       workletNode = new AudioWorkletNode(audioCtx, 'rl-cap');
       workletNode.port.onmessage = (e) => pushMicFloat32(e.data, inRate);
       source.connect(workletNode);
@@ -938,18 +943,22 @@
     }
   }
 
+  let joining = false;
   async function join(token) {
+    if (joining) return;
     if (!/^\d{4}$/.test(token)) {
       joinErr.textContent = 'Enter the 4-digit code shown on the rider\'s phone.';
       return;
     }
+    joining = true;
     joinErr.textContent = '';
+    isClosing = false;
     // Before the first await, while the tap still counts: the audio session and the screen lock.
     setAudioSession();
     requestWakeLock();
     try {
       await startAudio();
-      isClosing = false;
+      if (isClosing) return;
       hasOpened = false;
       connectFailures = 0;
       joinView.classList.add('hidden');
@@ -961,6 +970,8 @@
     } catch (err) {
       cleanupSession();
       joinErr.textContent = 'Microphone permission is required: ' + (err.message || err);
+    } finally {
+      joining = false;
     }
   }
 

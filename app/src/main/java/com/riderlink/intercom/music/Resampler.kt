@@ -20,6 +20,12 @@ class Resampler(
     targetRateHz: Int = 16_000,
     private val halfTaps: Int = 16
 ) {
+    init {
+        require(sourceRateHz > 0 && targetRateHz > 0 && halfTaps > 0) {
+            "Invalid sample rate: $sourceRateHz -> $targetRateHz"
+        }
+    }
+
     private val step = sourceRateHz.toDouble() / targetRateHz // input samples per output sample
     private val taps = 2 * halfTaps
 

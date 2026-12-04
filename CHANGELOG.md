@@ -4,6 +4,17 @@ All notable changes to **RiderLink** are documented here.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-04
+### Fixed
+- **5 GHz hotspot & screen-off stability:** Prefer a 5 GHz Wi-Fi Direct Group Owner (`WifiP2pConfig.GROUP_OWNER_BAND_5GHZ`) on Android 10+ to eliminate 2.4 GHz Bluetooth SCO contention, with automatic fallback to `LocalOnlyHotspot`.
+- **Host mixer stalls & jitter buffer drops:** Moved Two-way Opus encoding/UDP sends off the playback thread (`workers = 1`), offloaded debug net-health logging to a dedicated daemon executor, and increased `JitterBuffer` burst backlog tolerance (`MAX_BACKLOG_FRAMES = 25`, 500 ms) so bursty Wi-Fi traffic is buffered instead of dropped.
+- **Silent brief-hiccup reconnects:** Added `LinkChimePolicy` so brief RF/Wi-Fi hiccups under 5 s recover silently without chime spam; `LINK_LOST` and `RECONNECTED` chimes play only on prolonged drops (>= 5 s) with a 15 s cooldown.
+- **EJEAS Q7 / narrowband 8 kHz mic pickup & AGC:** Added narrowband BT SCO detection in `SpeechDetector` so 8 kHz headsets open and hold reliably on speech even when Silero scores low, and tuned `VoiceLevel` (`TARGET_DBFS = -16.0`, `MAX_CUT_DB = 6.0`) so limiter peaks no longer crush speech gain.
+
+### Added
+- **Always Open mic mode & clearer pickup labels:** Added `ALWAYS_OPEN` (keeping AGC/ducking gated on active speech) and renamed mic pickup labels to **Strict / Normal / Sensitive / Open** with live descriptions in Ride Settings.
+- **Per-rider local music volume slider:** Replaced the 4-step level toggle with a continuous 0–100% slider persisted across rides and available in both Two-way and Group rides, with automatic voice ducking on top.
+
 ## [0.3.0] - 2026-11-30
 ### Added (Phase 2 Milestone 3: group music)
 - **Group music:**

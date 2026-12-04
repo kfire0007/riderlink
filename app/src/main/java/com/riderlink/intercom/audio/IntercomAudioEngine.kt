@@ -18,6 +18,7 @@ import com.riderlink.intercom.music.MusicFrameSource
 import com.riderlink.intercom.music.MusicLevel
 import com.riderlink.intercom.protocol.CodecId
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Full-duplex 16 kHz mono 16-bit PCM engine with hardware AEC/AGC/noise suppression, a speech detector,
@@ -36,6 +37,9 @@ interface GroupMixing {
 
     /** How loud [rider] wants the group music (hot path, playback thread). */
     fun musicLevel(rider: Any): MusicLevel = MusicLevel.DEFAULT
+
+    /** How loud [rider] wants the group music, 0..100 (hot path, playback thread). */
+    fun musicVolume(rider: Any): Int = (musicLevel(rider).gain * 100f).toInt()
 
     /**
      * Whether [rider] talking ducks the group music: false while that rider's phone plays through
@@ -108,19 +112,27 @@ class IntercomAudioEngine(
     @Volatile
     var musicSource: MusicFrameSource? = null
 
-    /** How loud the Host itself hears the group music. */
+    /** How loud the Host itself hears the group music (0..100). */
     @Volatile
-    var hostMusicLevel: MusicLevel = MusicLevel.DEFAULT
+    var hostMusicVolume: Int = 60
+
+    /** How loud the Host itself hears the group music. */
+    var hostMusicLevel: MusicLevel
+        get() = MusicLevel.fromWire(hostMusicVolume <= 0, hostMusicVolume)
+        set(value) {
+            hostMusicVolume = (value.gain * 100f).toInt()
+        }
 
     private val musicFrame = ShortArray(AudioConfig.SAMPLES_PER_FRAME)
+    @Volatile
     private var musicBitrateOn = false
 
     /** Playback thread: ticks since the last music frame, so a short gap doesn't flip the bitrate. */
     private var ticksWithoutMusic = MUSIC_BITRATE_HOLD_TICKS
 
     // Made once, refilled every tick: the mix path allocates nothing per frame.
-    private val musicInput = GroupAudioMixer.MusicInput<Any>(musicFrame, MusicLevel.DEFAULT) { rider ->
-        groupMixing?.musicLevel(rider) ?: MusicLevel.OFF
+    private val musicInput = GroupAudioMixer.MusicInput<Any>(musicFrame, 60) { rider ->
+        groupMixing?.musicVolume(rider) ?: 0
     }
     private val isRiderMuted: (Any) -> Boolean = { rider -> groupMixing?.isMuted(rider) == true }
     private val riderDucksMusic: (Any) -> Boolean = { rider -> groupMixing?.ducksMusic(rider) != false }
@@ -140,6 +152,7 @@ class IntercomAudioEngine(
     private val rxPlayPcm = ShortArray(AudioConfig.SAMPLES_PER_FRAME)
     private val recorderLock = Any()
     private val playerLock = Any()
+    private val lifecycleLock = Any()
 
     private var audioRecord: AudioRecord? = null
     private var audioTrack: AudioTrack? = null
@@ -147,6 +160,7 @@ class IntercomAudioEngine(
     private var agc: AutomaticGainControl? = null
     private var ns: NoiseSuppressor? = null
 
+    @Volatile
     private var captureThread: Thread? = null
 
     /** The headset's mic, when one is connected; null lets Android choose (the phone's mic). */
@@ -154,8 +168,7 @@ class IntercomAudioEngine(
     private var preferredMic: AudioDeviceInfo? = null
 
     /** Set when [preferredMic] changes; the capture thread reopens its recorder and clears it. */
-    @Volatile
-    private var reopenMic = false
+    private val reopenMic = AtomicBoolean(false)
 
     /**
      * Debug builds: every [SpeechWindow.FRAMES] mic frames (0.5 s), what the speech detector heard
@@ -198,27 +211,30 @@ class IntercomAudioEngine(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val micRoutingListener = AudioRouting.OnRoutingChangedListener { routing -> onMicRouted(routing.routedDevice) }
+    @Volatile
     private var playbackThread: Thread? = null
 
-    fun start() {
+    fun start() = synchronized(lifecycleLock) {
         if (!running.compareAndSet(false, true)) return
         pausedForCall.set(false)
         jitterBuffer.reset()
         startAudioThreads()
     }
 
-    fun stop() {
+    fun stop() = synchronized(lifecycleLock) {
         if (!running.compareAndSet(true, false)) return
         stopAudioThreads()
         chimePlayer.clear()
         jitterBuffer.reset()
         groupMixer.reset()
-        // Free every rider's encoder and its worker threads (spec B2, 8.2); the buffers free their decoders.
-        mixEncoders?.close()
-        mixEncoders = null
+        // Free encoders if the playback thread has already exited; otherwise its finally block frees them.
+        if (playbackThread?.isAlive != true) {
+            mixEncoders?.close()
+            mixEncoders = null
+        }
     }
 
-    fun setPausedForCall(paused: Boolean) {
+    fun setPausedForCall(paused: Boolean) = synchronized(lifecycleLock) {
         if (!running.get()) return
         if (pausedForCall.compareAndSet(!paused, paused)) {
             if (paused) {
@@ -239,14 +255,14 @@ class IntercomAudioEngine(
     fun setPreferredMic(mic: AudioDeviceInfo?) {
         if (preferredMic?.id == mic?.id) return
         preferredMic = mic
-        reopenMic = true
+        reopenMic.set(true)
     }
 
     /** Debug builds: records with [settings] from now on, reopening a running mic like [setPreferredMic]. */
     fun setCaptureSettings(settings: CaptureSettings) {
         if (captureSettings == settings) return
         captureSettings = settings
-        reopenMic = true
+        reopenMic.set(true)
     }
 
     /** While hosting: whether the Host and which riders spoke in the last ~300 ms. */
@@ -266,7 +282,7 @@ class IntercomAudioEngine(
      * capture frame, the speech look-ahead, and a Group Host's encode worker) ...
      */
     fun sendDelayMs(): Int =
-        AudioConfig.FRAME_DURATION_MS * (1 + speech.lookAhead + if (groupMixing != null && !twoWay) 1 else 0)
+        AudioConfig.FRAME_DURATION_MS * (1 + speech.lookAhead + if (groupMixing != null) 1 else 0)
 
     /** ... and what it adds after receiving: each receive buffer's target plus the playback buffer. */
     fun receiveDelaysMs(): List<Int> {
@@ -311,14 +327,14 @@ class IntercomAudioEngine(
     fun setTwoWay(on: Boolean) {
         twoWay = on
         voiceBitrateBps = if (on) OpusCodec.TWO_WAY_BITRATE_BPS else OpusCodec.DEFAULT_BITRATE_BPS
-        pendingLookAhead = if (on) SpeechDetector.TWO_WAY_LOOK_AHEAD_FRAMES else SpeechDetector.DELAY_FRAMES
+        pendingLookAhead.set(if (on) SpeechDetector.TWO_WAY_LOOK_AHEAD_FRAMES else SpeechDetector.DELAY_FRAMES)
         if (!musicBitrateOn) mixEncoders?.setBitrate(voiceBitrateBps)
     }
 
     @Volatile private var twoWay = false
     @Volatile private var voiceBitrateBps = OpusCodec.DEFAULT_BITRATE_BPS
     /** Applied by the capture thread before its next frame; -1 when nothing is waiting. */
-    @Volatile private var pendingLookAhead = -1
+    private val pendingLookAhead = AtomicInteger(-1)
     private var micOpusBitrate = OpusCodec.DEFAULT_BITRATE_BPS // capture thread only
 
     private fun startAudioThreads() {
@@ -365,7 +381,7 @@ class IntercomAudioEngine(
     private fun runCaptureLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         while (captureActive()) {
-            reopenMic = false
+            reopenMic.set(false)
             if (!recordOnce()) return
         }
     }
@@ -416,7 +432,7 @@ class IntercomAudioEngine(
             // Often still null right after start; the routing listener reports it when it lands.
             recorder.routedDevice?.let { onMicRouted(it) }
             while (captureActive()) {
-                if (reopenMic) return true
+                if (reopenMic.get()) return true
                 val read = recorder.read(txCapturePcm, 0, AudioConfig.SAMPLES_PER_FRAME)
                 if (read != AudioConfig.SAMPLES_PER_FRAME) {
                     if (read < 0) break
@@ -426,21 +442,29 @@ class IntercomAudioEngine(
                 netProbe?.onRead() // [DEBUG-net]
                 onRawMicFrame?.invoke(txCapturePcm)
                 // The detector hands each frame back 60 ms late with its verdict, so a word starts whole.
-                val lookAhead = pendingLookAhead
+                val lookAhead = pendingLookAhead.getAndSet(-1)
                 if (lookAhead >= 0) {
                     speech.setLookAhead(lookAhead)
-                    pendingLookAhead = -1
                 }
-                val isSpeech = speech.process(txCapturePcm, txSpeechPcm, forceSpeech = isPushToTalkHeld())
+                val alwaysOpen = speech.sensitivity == MicSensitivity.ALWAYS_OPEN
+                val isSpeech = speech.process(txCapturePcm, txSpeechPcm, forceSpeech = isPushToTalkHeld() || alwaysOpen)
+                val voiceActiveForGainAndDuck = if (alwaysOpen) {
+                    speech.speaking || speech.levelDb >= speech.noiseFloorDb + 6f
+                } else {
+                    isSpeech
+                }
                 // After the detector: cut the rumble, bring speech to a steady level, never clip what's sent.
                 rumbleFilter.process(txSpeechPcm, AudioConfig.SAMPLES_PER_FRAME)
-                voiceLevel.process(txSpeechPcm, AudioConfig.SAMPLES_PER_FRAME, speaking = isSpeech)
+                voiceLevel.process(txSpeechPcm, AudioConfig.SAMPLES_PER_FRAME, speaking = voiceActiveForGainAndDuck)
                 val pass = shouldTransmit() && isSpeech
                 onSpeechWindow?.let { report -> if (speechWindow.add(speech, isSpeech)) report(speechWindow) }
 
                 if (groupMixing != null) {
                     // Hosting: the mixer sends the Host's voice inside each rider's mix-minus.
-                    groupMixer.submitHostMic(if (pass) txSpeechPcm else null, ducksMusic = hostMicDucksMusic)
+                    groupMixer.submitHostMic(
+                        if (pass) txSpeechPcm else null,
+                        ducksMusic = hostMicDucksMusic && voiceActiveForGainAndDuck
+                    )
                 } else if (pass) {
                     val bps = voiceBitrateBps
                     if (bps != micOpusBitrate) { micOpus.setBitrate(bps); micOpusBitrate = bps }
@@ -449,7 +473,8 @@ class IntercomAudioEngine(
                     if (encodedLen > 0) onEncodedFrame(txEncodedBytes, 0, encodedLen, tx.codecId)
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (captureActive()) com.riderlink.intercom.AppLog.w("Audio capture loop failed: ${e.message}")
         } finally {
             releaseRecorder(owner = recorder)
         }
@@ -507,8 +532,8 @@ class IntercomAudioEngine(
                 if (mixing != null) {
                     val tickStart = System.nanoTime()
                     val encoders = mixEncoders ?: MixEncoders(
-                        // Two-way: one rider, encoded right here (ADR 0006); Group: worker threads (ADR 0005).
-                        workers = if (twoWay) 0 else MixEncoders.DEFAULT_WORKERS
+                        // Encode off the playback thread so socket sends never stall audio ticks.
+                        workers = if (twoWay) 1 else MixEncoders.DEFAULT_WORKERS
                     ) { rider, bytes, len ->
                         groupMixing?.send(rider, bytes, 0, len, CodecId.OPUS)
                     }.also {
@@ -518,7 +543,7 @@ class IntercomAudioEngine(
                     val riders = mixing.riders()
                     encoders.ensure(riders)
                     val music = if (musicSource?.readFrame(musicFrame) == true) {
-                        musicInput.hostLevel = hostMusicLevel
+                        musicInput.hostVolume = hostMusicVolume
                         musicInput
                     } else {
                         null
@@ -549,9 +574,14 @@ class IntercomAudioEngine(
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (running.get() && !pausedForCall.get()) com.riderlink.intercom.AppLog.w("Audio playback loop failed: ${e.message}")
         } finally {
-            releasePlayer()
+            if (!running.get()) {
+                mixEncoders?.close()
+                mixEncoders = null
+            }
+            releasePlayer(owner = track)
         }
     }
 
@@ -666,19 +696,21 @@ class IntercomAudioEngine(
         val nsLocal: NoiseSuppressor?
         synchronized(recorderLock) {
             if (owner != null && audioRecord !== owner) {
-                // Already released by a stop; just make sure this one is gone too.
-                runCatching { owner.removeOnRoutingChangedListener(micRoutingListener) }
-                runCatching { owner.release() }
-                return
+                // Already released by a stop; just make sure this one is gone outside the lock.
+                aecLocal = null
+                agcLocal = null
+                nsLocal = null
+                rec = owner
+            } else {
+                aecLocal = aec
+                aec = null
+                agcLocal = agc
+                agc = null
+                nsLocal = ns
+                ns = null
+                rec = audioRecord
+                audioRecord = null
             }
-            aecLocal = aec
-            aec = null
-            agcLocal = agc
-            agc = null
-            nsLocal = ns
-            ns = null
-            rec = audioRecord
-            audioRecord = null
         }
 
         try {
@@ -720,11 +752,15 @@ class IntercomAudioEngine(
         }
     }
 
-    private fun releasePlayer() {
+    private fun releasePlayer(owner: AudioTrack? = null) {
         val track: AudioTrack?
         synchronized(playerLock) {
-            track = audioTrack
-            audioTrack = null
+            if (owner != null && audioTrack !== owner) {
+                track = owner
+            } else {
+                track = audioTrack
+                audioTrack = null
+            }
         }
         if (track == null) return
         try {

@@ -7,6 +7,7 @@ import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
 import android.content.res.ColorStateList
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
@@ -28,7 +29,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.riderlink.intercom.R
 import com.riderlink.intercom.RiderLinkApp
 import com.riderlink.intercom.databinding.ActivityRideBinding
-import com.riderlink.intercom.music.MusicLevel
 import com.riderlink.intercom.music.MusicProgress
 import com.riderlink.intercom.protocol.MusicCommand
 import com.riderlink.intercom.music.MusicState
@@ -63,7 +63,10 @@ class RideActivity : AppCompatActivity() {
 
     /** Talk mode, mic sensitivity, Sun mode, Diagnostics. */
     private lateinit var settingsSheet: RideSettingsSheet
+    private var addMusicDialog: AlertDialog? = null
+    private var hostActionDialog: AlertDialog? = null
     private var pocketMode = false
+    private var renderingMusicVolume = false
 
     /** Two-way host: when to stop showing "another phone tried to join" (ADR 0006). */
     private var refusedSeen = 0
@@ -95,7 +98,12 @@ class RideActivity : AppCompatActivity() {
 
         binding.btnCockpitCenter.setOnClickListener {
             if (voice.talkControlState.value.mode == TalkMode.HANDS_FREE) {
-                it.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                val feedback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    HapticFeedbackConstants.CONFIRM
+                } else {
+                    HapticFeedbackConstants.VIRTUAL_KEY
+                }
+                it.performHapticFeedback(feedback)
                 voice.toggleMute()
             }
         }
@@ -155,7 +163,12 @@ class RideActivity : AppCompatActivity() {
 
         // A tap only explains; holding ends the ride, so a pocket tap can't.
         binding.btnEndRide.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.REJECT)
+            val feedback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                HapticFeedbackConstants.REJECT
+            } else {
+                HapticFeedbackConstants.LONG_PRESS
+            }
+            it.performHapticFeedback(feedback)
             Toast.makeText(this, R.string.end_ride_hold_hint, Toast.LENGTH_SHORT).show()
         }
         binding.btnEndRide.setOnLongClickListener {
@@ -174,6 +187,25 @@ class RideActivity : AppCompatActivity() {
         outState.putBoolean(STATE_POCKET, pocketMode)
     }
 
+    override fun onStop() {
+        pulses.forEach { it.cancel() }
+        pulses.clear()
+        shownRoster = null
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        addMusicDialog?.dismiss()
+        addMusicDialog = null
+        hostActionDialog?.dismiss()
+        hostActionDialog = null
+        if (::settingsSheet.isInitialized) settingsSheet.dismiss()
+        inviteSheet?.dismiss()
+        queueSheetOrNull?.dismiss()
+        librarySheetOrNull?.dismiss()
+        super.onDestroy()
+    }
+
     /**
      * Pocket mode: a black, dimmed screen that ignores every touch until held, so a phone in a pocket
      * or on a mount can't mute or end the ride by accident. The screen stays on, so the volume keys
@@ -189,7 +221,8 @@ class RideActivity : AppCompatActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             settingsSheet.dismiss()
             inviteSheet?.dismiss()
-            if (queueSheet.isShowing) queueSheet.dismiss()
+            queueSheetOrNull?.takeIf { it.isShowing }?.dismiss()
+            librarySheetOrNull?.dismiss()
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
@@ -205,6 +238,7 @@ class RideActivity : AppCompatActivity() {
             // retries go on meanwhile; if the old link comes back, the pairing screen opens the ride again.
             if (leaving) return
             leaving = true
+            rideStartedAt = 0L
             startActivity(Intent(this, PairActivity::class.java).apply { putExtra(PairActivity.EXTRA_ROLE, RideRole.PEER.name) })
             finish()
             return
@@ -296,13 +330,18 @@ class RideActivity : AppCompatActivity() {
     }
 
     /** The Host's queue: every song, tap to play, remove, reorder (made on first use). */
-    private val queueSheet by lazy { MusicQueueSheet(this, app.music) { showAddMusic() } }
+    private var queueSheetOrNull: MusicQueueSheet? = null
+    private val queueSheet: MusicQueueSheet
+        get() = queueSheetOrNull ?: MusicQueueSheet(this, app.music) { showAddMusic() }.also { queueSheetOrNull = it }
 
     /** Android's music library: albums, artists, playlists, songs. */
-    private val librarySheet by lazy { MusicLibrarySheet(this) { uris, _ -> app.music.add(uris) } }
+    private var librarySheetOrNull: MusicLibrarySheet? = null
+    private val librarySheet: MusicLibrarySheet
+        get() = librarySheetOrNull ?: MusicLibrarySheet(this) { uris, _ -> app.music.add(uris) }.also { librarySheetOrNull = it }
 
     private fun showAddMusic() {
-        AlertDialog.Builder(this)
+        addMusicDialog?.dismiss()
+        addMusicDialog = AlertDialog.Builder(this)
             .setTitle(R.string.music_add)
             .setItems(
                 arrayOf(getString(R.string.music_add_library), getString(R.string.music_add_songs), getString(R.string.music_add_folder))
@@ -331,10 +370,13 @@ class RideActivity : AppCompatActivity() {
         binding.btnMusicPrevious.setOnClickListener { transport(MusicCommand.PREVIOUS) { app.music.previous() } }
         binding.btnMusicShuffle.setOnClickListener { app.music.toggleShuffle() }
         binding.btnMusicRepeat.setOnClickListener { app.music.cycleRepeat() }
-        binding.toggleMusicLevel.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            val level = LEVEL_BUTTONS.entries.firstOrNull { it.value == checkedId }?.key ?: return@addOnButtonCheckedListener
-            if (app.ride.musicLevel.value != level) app.ride.setMusicLevel(level)
+        binding.sliderMusicVolume.addOnChangeListener { _, value, fromUser ->
+            val vol = value.toInt().coerceIn(0, 100)
+            binding.txtMusicVolumeValue.text = if (vol == 0) getString(R.string.music_level_off) else "$vol%"
+            if (fromUser && !renderingMusicVolume) {
+                app.profile.musicVolume = vol
+                if (app.ride.musicVolume.value != vol) app.ride.setMusicVolume(vol)
+            }
         }
     }
 
@@ -352,8 +394,8 @@ class RideActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    combine(app.ride.state, app.music.state, app.ride.musicLevel, app.music.progress) { ride, player, level, progress ->
-                        { renderMusic(ride, player, level, progress) }
+                    combine(app.ride.state, app.music.state, app.ride.musicVolume, app.music.progress) { ride, player, volume, progress ->
+                        { renderMusic(ride, player, volume, progress) }
                     }.collect { it() }
                 }
                 combine(
@@ -416,6 +458,7 @@ class RideActivity : AppCompatActivity() {
     private fun goToHostPairing() {
         if (leaving) return
         leaving = true
+        rideStartedAt = 0L
         startActivity(Intent(this, PairActivity::class.java).apply {
             putExtra(PairActivity.EXTRA_ROLE, RideRole.HOST.name)
         })
@@ -661,9 +704,9 @@ class RideActivity : AppCompatActivity() {
 
     /**
      * The music card. The Host always sees it (with the player); a Peer sees it once the Host plays
-     * something, and only picks how loud it hears the music.
+     * something, and picks its local music volume.
      */
-    private fun renderMusic(ride: RideState, player: MusicState, level: MusicLevel, progress: MusicProgress) {
+    private fun renderMusic(ride: RideState, player: MusicState, volume: Int, progress: MusicProgress) {
         val hosting = ride.role == RideRole.HOST
         // Another rider sees the card while the Host plays, or all ride when the Host lets riders control it.
         val riderControls = !hosting && ride.musicControlAllowed
@@ -726,12 +769,15 @@ class RideActivity : AppCompatActivity() {
                 }
             )
         }
-        // A Two-way ride has no music level per rider (ADR 0006).
-        val levels = if (ride.kind == RideKind.TWO_WAY) View.GONE else View.VISIBLE
-        binding.toggleMusicLevel.visibility = levels
-        binding.txtMusicLevelLabel.visibility = levels
-        val wanted = LEVEL_BUTTONS.getValue(level)
-        if (binding.toggleMusicLevel.checkedButtonId != wanted) binding.toggleMusicLevel.check(wanted)
+        val clampedVol = (volume.coerceIn(0, 100) / 5) * 5
+        binding.rowMusicVolumeHeader.visibility = View.VISIBLE
+        binding.sliderMusicVolume.visibility = View.VISIBLE
+        binding.txtMusicVolumeValue.text = if (volume <= 0) getString(R.string.music_level_off) else "${volume.coerceIn(0, 100)}%"
+        if (binding.sliderMusicVolume.value.toInt() != clampedVol) {
+            renderingMusicVolume = true
+            binding.sliderMusicVolume.value = clampedVol.toFloat()
+            renderingMusicVolume = false
+        }
     }
 
     private fun clock(ms: Long): String {
@@ -745,7 +791,8 @@ class RideActivity : AppCompatActivity() {
             rider.name
         )
         val removeLabel = getString(R.string.roster_action_remove, rider.name)
-        AlertDialog.Builder(this)
+        hostActionDialog?.dismiss()
+        hostActionDialog = AlertDialog.Builder(this)
             .setTitle(rider.name)
             .setItems(arrayOf(muteLabel, removeLabel)) { _, which ->
                 when (which) {
@@ -804,12 +851,5 @@ class RideActivity : AppCompatActivity() {
 
         /** Above this many Android Peers the Host suggests the Wi-Fi may get crowded (spec: 6 phones is the sweet spot). */
         const val CROWDED_AFTER_PEERS = 5
-
-        val LEVEL_BUTTONS = mapOf(
-            MusicLevel.OFF to R.id.btnMusicOff,
-            MusicLevel.LOW to R.id.btnMusicLow,
-            MusicLevel.MEDIUM to R.id.btnMusicMedium,
-            MusicLevel.FULL to R.id.btnMusicFull
-        )
     }
 }

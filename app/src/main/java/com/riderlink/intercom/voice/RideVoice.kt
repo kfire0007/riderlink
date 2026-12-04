@@ -85,6 +85,8 @@ class RideVoice(
 
         override fun musicLevel(rider: Any): MusicLevel = ride.musicLevelOf(rider as PeerLink)
 
+        override fun musicVolume(rider: Any): Int = ride.musicVolumeOf(rider as PeerLink)
+
         override fun ducksMusic(rider: Any): Boolean = ride.ducksMusic(rider as PeerLink)
 
         override fun send(rider: Any, bytes: ByteArray, offset: Int, length: Int, codecId: Byte) {
@@ -111,9 +113,20 @@ class RideVoice(
     val recording = RideRecording(context, engine, ride, headset.routeState, talk.state, profile, scope)
 
     private var pipelineStarted = false
-    private var hasLinkedOnce = false
     private var wasLinked = false
     private var wasPeerOnCall = false
+
+    private val linkChimePolicy = LinkChimePolicy(
+        schedule = { delayMs, block ->
+            val job = scope.launch {
+                delay(delayMs)
+                block()
+            }
+            com.riderlink.intercom.ride.Cancellable { job.cancel() }
+        },
+        playChime = { type -> if (pipelineStarted) engine.playChime(type) },
+        onProlongedDrop = { if (pipelineStarted) engine.resetJitterBuffer() }
+    )
 
     /** Stops the pipeline once a goodbye chime has had time to play; cancelled if a ride starts. */
     private var deferredStop: Job? = null
@@ -134,7 +147,7 @@ class RideVoice(
 
     init {
         scope.launch { ride.state.collect { onRideState(it) } }
-        scope.launch { ride.musicLevel.collect { engine.hostMusicLevel = it } }
+        scope.launch { ride.musicVolume.collect { engine.hostMusicVolume = it } }
         scope.launch { music.state.collect { ride.setNowPlaying(it.nowPlaying) } }
         // Riders' music buttons, when the Host allows them (switch kept in the profile).
         ride.attachMusicRemote(object : com.riderlink.intercom.ride.MusicRemote {
@@ -149,13 +162,29 @@ class RideVoice(
         // The mic follows the headset: the engine records from the headset's own mic and reports
         // back which mic Android really used, for the ride screen.
         // [DEBUG-net] Also written to files/net-health.log: some phones (vivo) drop an app's logcat lines.
-        val netLogFile = java.io.File(context.filesDir, "net-health.log").apply { delete() }
+        val netLogFile = java.io.File(context.filesDir, "net-health.log")
+        val isDebug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val netLogExecutor = if (isDebug) {
+            java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+                Thread(r, "RiderLink-NetLog").apply { isDaemon = true }
+            }
+        } else {
+            null
+        }
+        if (isDebug) netLogExecutor?.execute { runCatching { netLogFile.delete() } }
         val netClock = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US)
         val netLog: (String) -> Unit = { line ->
             Log.i(NET_LOG_TAG, line)
             recording.event(line)
-            if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-                runCatching { netLogFile.appendText(netClock.format(java.util.Date()) + " " + line + '\n') }
+            if (isDebug) {
+                val stamp = synchronized(netClock) { netClock.format(java.util.Date()) }
+                netLogExecutor?.execute {
+                    runCatching {
+                        if (netLogFile.length() < 2L * 1024L * 1024L) {
+                            netLogFile.appendText("$stamp $line\n")
+                        }
+                    }
+                }
             }
         }
         engine.onMicRouted = {
@@ -304,7 +333,7 @@ class RideVoice(
             } else if (deferredStop == null) {
                 stopPipeline()
             }
-            hasLinkedOnce = false
+            linkChimePolicy.reset()
             wasLinked = false
             wasPeerOnCall = false
             // Reset on Ending too: a ride that replaces another (tab switch, join while hosting)
@@ -323,13 +352,11 @@ class RideVoice(
         if (linked && !wasLinked) {
             startPipeline(state.role, state.kind)
             engine.remoteAudioMuted = false
-            engine.playChime(if (hasLinkedOnce) ChimeType.RECONNECTED else ChimeType.CONNECTED)
-            hasLinkedOnce = true
+            linkChimePolicy.onLinkChanged(true)
         } else if (!linked && wasLinked && pipelineStarted) {
             // Every link is reconnecting, said goodbye, or the network went away.
             engine.remoteAudioMuted = true
-            engine.resetJitterBuffer()
-            engine.playChime(ChimeType.LINK_LOST)
+            linkChimePolicy.onLinkChanged(false)
         }
         wasLinked = linked
         if (pipelineStarted) tuneFor(state.kind)

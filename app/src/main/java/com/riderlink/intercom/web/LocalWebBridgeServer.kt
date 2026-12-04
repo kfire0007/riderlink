@@ -8,6 +8,7 @@ import java.net.Socket
 import java.net.SocketException
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -59,8 +60,7 @@ class LocalWebBridgeServer(
     @Volatile
     private var lastHostPingSentMs: Long = 0L
 
-    private val failedAuthAttempts = AtomicInteger(0)
-    private val authBlockedUntilMs = AtomicLong(0L)
+    private val failedAuthByIp = ConcurrentHashMap<String, LongArray>()
 
     // Pre-allocated 4-frame ring buffer so TCP backpressure never blocks RiderLink-Audio-TX.
     private val audioRing = Array(AUDIO_QUEUE_CAPACITY) { ByteArray(MAX_AUDIO_FRAME_BYTES) }
@@ -86,44 +86,57 @@ class LocalWebBridgeServer(
             return
         }
         updateSessionToken(sessionToken)
-        this.htmlBytes = loadHtmlBytes()
+        try {
+            this.htmlBytes = loadHtmlBytes()
 
-        val keyStore = KeyStore.getInstance("PKCS12").apply {
-            openKeystore().use { load(it, keystorePassword.toCharArray()) }
-        }
-        val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
-            init(keyStore, keystorePassword.toCharArray())
-        }
-        val sslContext = SSLContext.getInstance("TLS").apply {
-            init(kmf.keyManagers, null, null)
-        }
+            val keyStore = KeyStore.getInstance("PKCS12").apply {
+                openKeystore().use { load(it, keystorePassword.toCharArray()) }
+            }
+            val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+                init(keyStore, keystorePassword.toCharArray())
+            }
+            val sslContext = SSLContext.getInstance("TLS").apply {
+                init(kmf.keyManagers, null, null)
+            }
 
-        val srv = (sslContext.serverSocketFactory.createServerSocket(port) as SSLServerSocket).apply {
-            reuseAddress = true
-        }
-        serverSocket = srv
+            val srv = (sslContext.serverSocketFactory.createServerSocket(port) as SSLServerSocket).apply {
+                reuseAddress = true
+            }
+            serverSocket = srv
 
-        workerPool = Executors.newFixedThreadPool(MAX_WORKER_THREADS) { r ->
-            Thread(r, "RiderLink-WebBridge-Worker").apply { isDaemon = true }
-        }
-        audioWriterThread = Thread({ runAudioWriterLoop() }, "RiderLink-WebBridge-AudioTX").apply {
-            isDaemon = true
-            start()
-        }
-        acceptThread = Thread({ runAcceptLoop(srv) }, "RiderLink-WebBridge-Accept").apply {
-            isDaemon = true
-            start()
+            workerPool = Executors.newFixedThreadPool(MAX_WORKER_THREADS) { r ->
+                Thread(r, "RiderLink-WebBridge-Worker").apply { isDaemon = true }
+            }
+            audioWriterThread = Thread({ runAudioWriterLoop() }, "RiderLink-WebBridge-AudioTX").apply {
+                isDaemon = true
+                start()
+            }
+            acceptThread = Thread({ runAcceptLoop(srv) }, "RiderLink-WebBridge-Accept").apply {
+                isDaemon = true
+                start()
+            }
+        } catch (t: Throwable) {
+            running.set(false)
+            cleanupResources()
+            throw t
         }
     }
 
     fun updateSessionToken(sessionToken: Int) {
         this.sessionToken = sessionToken
-        failedAuthAttempts.set(0)
-        authBlockedUntilMs.set(0L)
+        failedAuthByIp.clear()
+    }
+
+    fun disconnectClient() {
+        closeActiveClient()
     }
 
     fun stop() {
         if (!running.compareAndSet(true, false)) return
+        cleanupResources()
+    }
+
+    private fun cleanupResources() {
         closeActiveClient()
         try {
             serverSocket?.close()
@@ -255,16 +268,31 @@ class LocalWebBridgeServer(
                     return
                 }
 
+                val clientIp = socket.inetAddress.hostAddress ?: "iPhone"
                 val now = nowMs()
-                if (now < authBlockedUntilMs.get()) {
+                val ipAuth = failedAuthByIp.computeIfAbsent(clientIp) { LongArray(2) }
+                val blocked = synchronized(ipAuth) { now < ipAuth[1] }
+                if (blocked) {
                     writeHttpError(output, 429, "Too Many Requests")
                     return
                 }
 
                 if (tokenParam != sessionToken) {
-                    val failures = failedAuthAttempts.incrementAndGet()
-                    if (failures >= MAX_FAILED_AUTH_ATTEMPTS) {
-                        authBlockedUntilMs.set(now + authLockoutMs)
+                    val lockedOut = synchronized(ipAuth) {
+                        if (now >= ipAuth[1] && ipAuth[1] != 0L) {
+                            ipAuth[0] = 0L
+                            ipAuth[1] = 0L
+                        }
+                        ipAuth[0] = ipAuth[0] + 1L
+                        if (ipAuth[0] >= MAX_FAILED_AUTH_ATTEMPTS) {
+                            ipAuth[0] = 0L
+                            ipAuth[1] = now + authLockoutMs
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    if (lockedOut) {
                         writeHttpError(output, 429, "Too Many Requests")
                     } else {
                         writeHttpError(output, 403, "Forbidden")
@@ -272,8 +300,10 @@ class LocalWebBridgeServer(
                     return
                 }
 
-                failedAuthAttempts.set(0)
-                authBlockedUntilMs.set(0L)
+                synchronized(ipAuth) {
+                    ipAuth[0] = 0L
+                    ipAuth[1] = 0L
+                }
 
                 val acceptKey = WebSocketCodec.computeAcceptKey(wsKey)
                 val handshakeResp = buildString {
@@ -296,7 +326,6 @@ class LocalWebBridgeServer(
                     activeWsOut = output
                 }
                 isWsOwner = true
-                val clientIp = socket.inetAddress.hostAddress ?: "iPhone"
                 listener.onClientConnected(clientIp)
 
                 runWebSocketLoop(DataInputStream(input), output)
@@ -333,7 +362,7 @@ class LocalWebBridgeServer(
             val frame = WebSocketCodec.readFrame(dataIn) ?: break
             when (frame.opcode) {
                 WebSocketCodec.OPCODE_BINARY -> {
-                    if (frame.payload.size >= MAX_AUDIO_FRAME_BYTES) {
+                    if (frame.payload.size == MAX_AUDIO_FRAME_BYTES) {
                         listener.onAudioFrame(frame.payload, 0, frame.payload.size)
                     }
                 }
@@ -400,11 +429,13 @@ class LocalWebBridgeServer(
 
     private fun readHttpRequest(input: InputStream): HttpRequest? {
         val headerBytes = ArrayList<Byte>(512)
+        val deadlineNs = System.nanoTime() + MAX_HTTP_READ_NS
         var prev3 = 0
         var prev2 = 0
         var prev1 = 0
         var headerComplete = false
         while (headerBytes.size < MAX_HTTP_HEADER_BYTES) {
+            if (System.nanoTime() > deadlineNs) return null
             val b = input.read()
             if (b == -1) return null
             headerBytes.add(b.toByte())
@@ -484,5 +515,6 @@ class LocalWebBridgeServer(
         private const val AUDIO_QUEUE_CAPACITY = 4
         private const val MAX_AUDIO_FRAME_BYTES = 640
         private const val MAX_HTTP_HEADER_BYTES = 8192
+        private const val MAX_HTTP_READ_NS = 5_000_000_000L
     }
 }

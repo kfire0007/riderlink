@@ -29,6 +29,7 @@ class JitterBuffer(
     val frameSamples: Int = AudioConfig.SAMPLES_PER_FRAME,
     private val minFrames: Int = MIN_FRAMES,
     private val maxFrames: Int = MAX_FRAMES,
+    private val maxBacklogFrames: Int = maxOf(maxFrames, MAX_BACKLOG_FRAMES),
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val newOpus: () -> OpusCodec = { OpusCodec() }
 ) {
@@ -171,7 +172,7 @@ class JitterBuffer(
                     concealLocked(out)
                     framesConcealedInTalkspurt++
                 }
-                lastPlayedTs += frameMs
+                if (lastPlayedTs != Long.MIN_VALUE) lastPlayedTs += frameMs
                 framesConcealedInTalkspurt += pendingConceals
                 pendingConceals = 0
                 concealRun = 0
@@ -228,8 +229,8 @@ class JitterBuffer(
 
     private fun dropBacklogLocked() {
         val floor = if (playing) nextPlaySeq else lowestBufferedLocked()
-        if (highestSeq - floor + 1 <= maxFrames) return
-        val keepFrom = highestSeq - maxFrames + 1
+        if (highestSeq - floor + 1 <= maxBacklogFrames) return
+        val keepFrom = highestSeq - maxBacklogFrames + 1
         for (k in 0 until cap) {
             if (slotSeq[k] in 0 until keepFrom) { clear(k); packetsDroppedOverflow++ }
         }
@@ -352,8 +353,10 @@ class JitterBuffer(
     companion object {
         /** 40 ms: S+1 is there for FEC. */
         const val MIN_FRAMES = 2
-        /** 180 ms per buffer. */
+        /** 180 ms playout target cap per buffer. */
         const val MAX_FRAMES = 9
+        /** 500 ms backlog tolerance so 300-500 ms Wi-Fi bursts are buffered instead of dropped (under CAPACITY=32). */
+        const val MAX_BACKLOG_FRAMES = 25
         /** Opus concealment frames in a row while waiting for a late packet. */
         const val MAX_CONCEAL_FRAMES = 5
         const val TALKSPURT_GAP_MS = 60L

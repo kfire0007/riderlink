@@ -74,6 +74,7 @@ class RiderLinkApp : Application() {
                 voice.onVoice(link, codecId, sequence, senderTimeMs, bytes, offset, length)
             },
             hostRiderName = { profile.displayName },
+            initialMusicVolume = profile.musicVolume,
             log = { AppLog.i(it) }
         )
         music = HostMusicPlayer(this, log = { AppLog.w(it) }) // into files/app.log: vivo hides logcat

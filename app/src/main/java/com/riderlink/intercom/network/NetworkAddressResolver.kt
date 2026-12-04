@@ -24,8 +24,8 @@ object NetworkAddressResolver {
         "rmnet", "ccmni", "pdp", "v4-", "clat", "tun", "ppp", "dummy", "epdg", "ims"
     )
 
-    private val SOFTAP_NEW_PREFIXES = listOf("ap", "swlan", "softap", "wlan")
-    private val SOFTAP_FALLBACK_PREFIXES = listOf("ap", "swlan", "softap", "wlan1", "wlan2")
+    private val SOFTAP_NEW_PREFIXES = listOf("p2p", "ap", "swlan", "softap", "wlan")
+    private val SOFTAP_FALLBACK_PREFIXES = listOf("p2p", "ap", "swlan", "softap", "wlan1", "wlan2")
     private val LAN_PREFIXES = listOf("wlan", "ap", "swlan", "softap")
 
     fun extractGatewayIpv4(linkProperties: LinkProperties): String? {

@@ -187,23 +187,23 @@ class GroupAudioMixer<K : Any>(
             musicScaled.fill(0)
         }
 
-        val hostMusicGain = if (music != null) music.hostLevel.gain else 0f
+        val hostMusicGain = if (music != null) music.hostVolume.coerceIn(0, 100) / 100f else 0f
         for (i in 0 until frameSamples) hostOut[i] = limit(everyRider[i] + (musicScaled[i] * hostMusicGain).toInt())
 
         for (rider in riders) {
             val own = talking[rider] == true
-            val level = music?.levelOf?.invoke(rider) ?: MusicLevel.OFF
-            val hearsMusic = music != null && level != MusicLevel.OFF
+            val vol = music?.volumeOf?.invoke(rider)?.coerceIn(0, 100) ?: 0
+            val hearsMusic = music != null && vol > 0
             if (voices - (if (own) 1 else 0) == 0 && !hearsMusic) continue
             val frame = frames.getValue(rider)
-            val musicGain = if (hearsMusic) level.gain else 0f
+            val musicGain = if (hearsMusic) vol / 100f else 0f
             for (i in 0 until frameSamples) {
                 val voice = if (own) total[i] - frame[i] else total[i]
                 out[i] = limit(voice + (musicScaled[i] * musicGain).toInt())
             }
-            send(rider, out, if (own) OWN_MIX else if (music != null) level.ordinal else 0)
+            send(rider, out, if (own) OWN_MIX else if (music != null) vol else 0)
         }
-        return ridersTalking > 0 || (music != null && music.hostLevel != MusicLevel.OFF)
+        return ridersTalking > 0 || (music != null && music.hostVolume > 0)
     }
 
     /** Any thread: whether the Host and which riders spoke in the last [withinTicks] ticks. */
@@ -215,21 +215,39 @@ class GroupAudioMixer<K : Any>(
 
     private fun dropRidersNotIn(riders: List<K>) {
         if (buffers.size <= riders.size && riders.containsAll(buffers.keys)) return
-        buffers.keys.retainAll(riders.toSet())
-        lastTalkTick.keys.retainAll(riders.toSet())
-        frames.keys.retainAll(riders.toSet())
-        talking.keys.retainAll(riders.toSet())
+        val keep = riders.toSet()
+        val it = buffers.entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next()
+            if (entry.key !in keep) {
+                entry.value.reset()
+                it.remove()
+            }
+        }
+        lastTalkTick.keys.retainAll(keep)
+        frames.keys.retainAll(keep)
+        talking.keys.retainAll(keep)
     }
 
     /**
-     * Group music for [tick]: a 16 kHz mono frame and who hears it how loud. Made once and refilled
-     * every tick (the audio path allocates nothing per frame).
+     * Group music for [tick]: a 16 kHz mono frame and who hears it how loud (0..100). Made once
+     * and refilled every tick (the audio path allocates nothing per frame).
      */
     class MusicInput<K>(
         val frame: ShortArray,
-        @Volatile var hostLevel: MusicLevel,
-        val levelOf: (K) -> MusicLevel
-    )
+        @Volatile var hostVolume: Int,
+        val volumeOf: (K) -> Int
+    ) {
+        constructor(
+            frame: ShortArray,
+            hostLevel: MusicLevel,
+            levelOf: (K) -> MusicLevel
+        ) : this(
+            frame = frame,
+            hostVolume = (hostLevel.gain * 100f).toInt(),
+            volumeOf = { (levelOf(it).gain * 100f).toInt() }
+        )
+    }
 
     companion object {
         /** [tick]'s shareKey for a talker's own mix-minus; any other key is shared by every rider with it. */

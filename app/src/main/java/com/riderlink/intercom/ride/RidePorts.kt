@@ -126,6 +126,11 @@ interface PeerLink {
     /** Peer side: tell the Host how loud this rider wants the group music, if it's on speaker, and if it records the ride. */
     fun sendMusicPref(level: MusicLevel, onSpeaker: Boolean, recording: Boolean = false) {}
 
+    /** Peer side: tell the Host the rider's 0..100 music volume, speaker state, and recording state. */
+    fun sendMusicPref(volume: Int, onSpeaker: Boolean, recording: Boolean = false) {
+        sendMusicPref(MusicLevel.fromWire(volume <= 0, volume), onSpeaker, recording)
+    }
+
     /** Peer side: press Play/Pause, Next or Previous on the Host's group music (non-blocking). */
     fun sendMusicCommand(command: MusicCommand) {}
     fun sendVoice(bytes: ByteArray, offset: Int, length: Int)
@@ -158,6 +163,11 @@ interface LinkEvents {
 
     /** Host side: this rider's music level, whether its phone plays through its speaker, and whether it records the ride. */
     fun onMusicPref(link: PeerLink, level: MusicLevel, onSpeaker: Boolean, recording: Boolean = false) {}
+
+    /** Host side: this rider's 0..100 music volume, speaker state, and recording state. */
+    fun onMusicPref(link: PeerLink, volume: Int, onSpeaker: Boolean, recording: Boolean = false) {
+        onMusicPref(link, MusicLevel.fromWire(volume <= 0, volume), onSpeaker, recording)
+    }
 
     /** Host side: this rider pressed a button on the group music (the Ride decides whether to act). */
     fun onMusicCommand(link: PeerLink, command: MusicCommand) {}

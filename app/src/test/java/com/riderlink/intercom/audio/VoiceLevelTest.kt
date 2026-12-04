@@ -20,12 +20,12 @@ class VoiceLevelTest {
     @Test
     fun aQuietVoiceIsBroughtUpSlowly_toTheTarget_withinTheMaximumBoost() {
         val level = VoiceLevel()
-        repeat(50) { level.process(frame(-30.0), speaking = true) } // one second
-        assertTrue("up slowly: about 3 dB in the first second, not ${level.gainDb}", level.gainDb in 2.5..3.5)
-        repeat(500) { level.process(frame(-30.0), speaking = true) }
-        assertEquals("reaches -18 dBFS: +12 dB", 12.0, level.gainDb, 0.1)
+        repeat(50) { level.process(frame(-30.0), speaking = true) } // one second (~10 dB/s)
+        assertTrue("up smoothly: about 10 dB in the first second, not ${level.gainDb}", level.gainDb in 9.0..11.0)
+        repeat(100) { level.process(frame(-30.0), speaking = true) }
+        assertEquals("reaches -16 dBFS: +14 dB", 14.0, level.gainDb, 0.1)
         val out = frame(-30.0).also { level.process(it, speaking = true) }
-        assertEquals(-18.0, VoiceLevel.rmsDbfs(out), 0.5)
+        assertEquals(-16.0, VoiceLevel.rmsDbfs(out), 0.5)
     }
 
     @Test
@@ -36,10 +36,19 @@ class VoiceLevelTest {
     }
 
     @Test
-    fun aLoudVoiceIsTurnedDownFast() {
+    fun aLoudVoiceIsTurnedDownWithoutCrushingPastMaxCut() {
         val level = VoiceLevel()
-        repeat(10) { level.process(frame(-6.0), speaking = true) } // 200 ms
-        assertEquals("down 12 dB within 0.2 s", -12.0, level.gainDb, 0.1)
+        repeat(30) { level.process(frame(-6.0), speaking = true) } // 600 ms
+        assertEquals("capped at MAX_CUT_DB (-6 dB)", -VoiceLevel.MAX_CUT_DB, level.gainDb, 0.1)
+    }
+
+    @Test
+    fun hotQ7BurstThenNormalSpeech_recoversCleanly() {
+        val level = VoiceLevel()
+        repeat(25) { level.process(frame(-10.0), speaking = true) }
+        assertTrue("gain stays >= -6.0 dB, was ${level.gainDb}", level.gainDb >= -VoiceLevel.MAX_CUT_DB - 1e-6)
+        repeat(50) { level.process(frame(-20.0), speaking = true) }
+        assertTrue("gain recovers above 0 dB for -20 dBFS speech, was ${level.gainDb}", level.gainDb > 0.0)
     }
 
     @Test
@@ -62,12 +71,12 @@ class VoiceLevelTest {
     @Test
     fun aChangeOfGainIsRampedAcrossTheFrame_notStepped() {
         val level = VoiceLevel()
-        // A steady loud frame (-10 dBFS): the gain steps down 1.5 dB, spread over the frame.
+        // A steady loud frame (-10 dBFS): the gain steps down 0.4 dB, spread over the frame.
         val pcm = ShortArray(n) { 10_000 }
         level.process(pcm, speaking = true)
-        assertEquals(-1.5, level.gainDb, 1e-9)
+        assertEquals(-0.4, level.gainDb, 1e-9)
         assertTrue("starts near unity (${pcm.first()})", pcm.first() > 9_900)
-        assertTrue("ends at -1.5 dB (${pcm.last()})", abs(pcm.last() - 8_414) < 10)
+        assertTrue("ends at -0.4 dB (${pcm.last()})", abs(pcm.last() - 9_550) < 15)
         assertTrue("falls smoothly", (1 until n).all { pcm[it] <= pcm[it - 1] })
     }
 

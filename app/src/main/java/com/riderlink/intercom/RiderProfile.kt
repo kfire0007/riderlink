@@ -58,6 +58,11 @@ class RiderProfile(context: Context) {
         get() = prefs.getBoolean(KEY_MUSIC_CONTROL_ALLOWED, false)
         set(value) = prefs.edit().putBoolean(KEY_MUSIC_CONTROL_ALLOWED, value).apply()
 
+    /** Local music volume (0..100), kept on this phone across rides. */
+    var musicVolume: Int
+        get() = prefs.getInt(KEY_MUSIC_VOLUME, DEFAULT_MUSIC_VOLUME).coerceIn(0, 100)
+        set(value) = prefs.edit().putInt(KEY_MUSIC_VOLUME, value.coerceIn(0, 100)).apply()
+
     fun joinRequest(): JoinRequest =
         JoinRequest(displayName, JoinRequest.FLAG_ANDROID or JoinRequest.FLAG_OPUS, riderKey)
 
@@ -71,5 +76,7 @@ class RiderProfile(context: Context) {
         const val KEY_MIC_SENSITIVITY_TWO_WAY = "mic_sensitivity_two_way"
         const val KEY_RIDE_RECORDER = "ride_recorder"
         const val KEY_MUSIC_CONTROL_ALLOWED = "music_control_allowed"
+        const val KEY_MUSIC_VOLUME = "music_volume"
+        const val DEFAULT_MUSIC_VOLUME = 60
     }
 }

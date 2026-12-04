@@ -78,4 +78,37 @@ class SpeechModelFieldClipsTest {
         assertEquals(0, verdicts(fan).count { it })
         assertEquals(0, verdicts(hum).count { it })
     }
+
+    @Test
+    fun narrowband8kHzSpeech_opensEvenIfModelScoresLow() {
+        val fs = AudioConfig.SAMPLE_RATE_HZ
+        // Simulate 8 kHz narrowband CVSD mic: wind/engine floor (-48 dB) + voiced speech below 3.4 kHz,
+        // with zero energy above 4 kHz, and a model that under-scores narrowband speech (0.1f).
+        val fakeLowModel = object : SpeechModel {
+            override fun feed(samples: ShortArray, count: Int) {}
+            override val speechProbability: Float = 0.1f
+            override fun reset() {}
+            override fun close() {}
+        }
+        val detector = SpeechDetector().apply { model = fakeLowModel }
+        val input = ShortArray(n)
+        val output = ShortArray(n)
+        val random = Random(7)
+        var speechCount = 0
+        for (f in 0 until 150) {
+            for (i in 0 until n) {
+                val s = f * n + i
+                // Narrowband background (300..1500 Hz) + voiced 140 Hz harmonics (<= 2800 Hz) after frame 60
+                val bg = 120.0 * kotlin.math.sin(2 * Math.PI * 350.0 * s / fs) + (random.nextGaussian() * 40.0)
+                val voice = if (f in 60..120) {
+                    var sum = 0.0
+                    for (k in 1..15) sum += kotlin.math.sin(2 * Math.PI * k * 140.0 * s / fs) / k
+                    5000.0 * sum
+                } else 0.0
+                input[i] = (bg + voice).toInt().coerceIn(-32768, 32767).toShort()
+            }
+            if (detector.process(input, output)) speechCount++
+        }
+        assertTrue("expected narrowband speech to open, got $speechCount frames", speechCount >= 40)
+    }
 }

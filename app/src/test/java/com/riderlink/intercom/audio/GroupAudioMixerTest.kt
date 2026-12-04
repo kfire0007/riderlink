@@ -213,7 +213,7 @@ class GroupAudioMixerTest {
         assertEquals((full * 0.3f).toDouble(), sent["ben"]!!.first.toDouble(), 1.0)
         assertFalse("music OFF and nobody talking: nothing to send", "cai" in sent)
         assertEquals(full, hostOut[0].toInt())
-        assertEquals(setOf(com.riderlink.intercom.music.MusicLevel.FULL.ordinal, com.riderlink.intercom.music.MusicLevel.LOW.ordinal),
+        assertEquals(setOf(100, 30),
             sent.values.map { it.second }.toSet())
     }
 
@@ -333,5 +333,27 @@ class GroupAudioMixerTest {
         assertEquals(1234, GroupAudioMixer.limit(1234).toInt())
         assertEquals(-1234, GroupAudioMixer.limit(-1234).toInt())
         assertEquals(-GroupAudioMixer.limit(60_000).toInt(), GroupAudioMixer.limit(-60_000).toInt())
+    }
+
+    @Test
+    fun continuousVolumeSlider_scalesPerRiderAndDucksOnSpeech() {
+        val m = GroupAudioMixer.MusicInput<String>(ShortArray(n) { 10_000 }, hostVolume = 40) { rider ->
+            if (rider == "ana") 75 else 25
+        }
+        val sent = HashMap<String, Int>()
+        mixer.tick(listOf("ana", "ben"), hostOut, music = m) { r, pcm, _ -> sent[r] = pcm[n - 1].toInt() }
+        val base = 10_000 * GroupAudioMixer.MUSIC_BASE_GAIN
+        assertEquals((base * 0.40f).toDouble(), hostOut[n - 1].toDouble(), 2.0)
+        assertEquals((base * 0.75f).toDouble(), sent["ana"]!!.toDouble(), 2.0)
+        assertEquals((base * 0.25f).toDouble(), sent["ben"]!!.toDouble(), 2.0)
+
+        // When the Host speaks, music ducks on top of each rider's slider volume.
+        repeat(4) {
+            mixer.submitHostMic(ShortArray(n) { 0 })
+            mixer.tick(listOf("ana", "ben"), hostOut, music = m) { r, pcm, _ -> sent[r] = pcm[n - 1].toInt() }
+        }
+        val ducked = base * com.riderlink.intercom.music.MusicDucker.DUCKED_GAIN
+        assertEquals((ducked * 0.75f).toDouble(), sent["ana"]!!.toDouble(), 2.0)
+        assertEquals((ducked * 0.25f).toDouble(), sent["ben"]!!.toDouble(), 2.0)
     }
 }

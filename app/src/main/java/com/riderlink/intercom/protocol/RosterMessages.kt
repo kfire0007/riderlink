@@ -76,7 +76,7 @@ data class RosterSync(
         const val FLAG_MUSIC_CONTROL = 0x01
 
         fun decode(bytes: ByteArray, offset: Int, length: Int): RosterSync? {
-            if (length < 2) return null
+            if (offset < 0 || length < 2 || offset > bytes.size - length) return null
             val count = bytes[offset + 1].toInt() and 0xFF
             if (count > MAX_ENTRIES) return null
             var i = offset + 2

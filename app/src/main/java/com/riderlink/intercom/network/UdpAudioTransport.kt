@@ -195,6 +195,7 @@ class UdpAudioTransport(
                 if (payloadLen < 0) continue
 
                 val senderAddr = packet.socketAddress as? InetSocketAddress
+                if (pinPeer && peerAddress != null && senderAddr != peerAddress) continue
                 if (senderAddr != null && peerAddress != senderAddr) {
                     val canLearnPeer = !pinPeer &&
                         (peerAddress == null || heartbeatMonitor.snapshot().linkState != LinkState.CONNECTED)
@@ -236,6 +237,8 @@ class UdpAudioTransport(
                 break
             } catch (_: IOException) {
                 if (!running.get()) break
+            } catch (e: RuntimeException) {
+                logInfo("UDP RX error: ${e.message}")
             }
         }
     }

@@ -161,6 +161,8 @@ class UdpGroupGateway(
         val members = ConcurrentHashMap<InetSocketAddress, Member>()
         private val departedUntil = ConcurrentHashMap<InetSocketAddress, Long>()
         private val removedKeys = ConcurrentHashMap.newKeySet<Int>()
+        private val removedIps = ConcurrentHashMap.newKeySet<java.net.InetAddress>()
+        private val authRateByIp = ConcurrentHashMap<java.net.InetAddress, LongArray>()
         private val ctrlSeq = AtomicLong(0L)
         private val txLock = Any()
         private val txBuffer = ByteArray(PacketHeader.MAX_DATAGRAM_SIZE)
@@ -196,14 +198,39 @@ class UdpGroupGateway(
                 try {
                     packet.length = rxBuffer.size
                     socket.receive(packet)
-                    val payloadLen = PacketCodec.decodeHeader(rxBuffer, packet.length, sessionToken, rxHeader)
-                    if (payloadLen < 0) continue
                     val from = packet.socketAddress as? InetSocketAddress ?: continue
+                    val now = nowMs()
+                    if (isIpRateLimited(from.address, now)) continue
+                    val payloadLen = PacketCodec.decodeHeader(rxBuffer, packet.length, sessionToken, rxHeader)
+                    if (payloadLen < 0) {
+                        recordBadPacket(from.address, now)
+                        continue
+                    }
                     handle(from, payloadLen)
                 } catch (_: SocketException) {
                     break
                 } catch (_: IOException) {
                     if (!running) break
+                } catch (e: RuntimeException) {
+                    log("Group RX error: ${e.message}")
+                }
+            }
+        }
+
+        private fun isIpRateLimited(ip: java.net.InetAddress, now: Long): Boolean {
+            val state = authRateByIp[ip] ?: return false
+            return synchronized(state) { now < state[1] }
+        }
+
+        private fun recordBadPacket(ip: java.net.InetAddress, now: Long) {
+            val state = authRateByIp.computeIfAbsent(ip) { LongArray(2) }
+            synchronized(state) {
+                if (now >= state[1]) {
+                    state[0] = state[0] + 1
+                    if (state[0] >= 10L) {
+                        state[0] = 0L
+                        state[1] = now + 10_000L
+                    }
                 }
             }
         }
@@ -216,7 +243,10 @@ class UdpGroupGateway(
 
             if (isJoin) {
                 val req = JoinRequest.decode(rxBuffer, PacketHeader.HEADER_SIZE + 1, payloadLen - 1) ?: return
-                if (req.riderKey != 0 && req.riderKey in removedKeys) {
+                if ((req.riderKey != 0 && req.riderKey in removedKeys) ||
+                    from.address in removedIps ||
+                    departedUntil[from] == Long.MAX_VALUE
+                ) {
                     sendTo(from, ControlCode.JOIN_ACK, JoinAck(JoinAck.REMOVED, CodecId.PCM16_16K, 0).encode())
                     return
                 }
@@ -268,7 +298,8 @@ class UdpGroupGateway(
                         ControlCode.GOODBYE -> depart(member, now)
                         ControlCode.MUSIC_PREF ->
                             MusicPref.decode(rxBuffer, PacketHeader.HEADER_SIZE + 1, payloadLen - 1)?.let { pref ->
-                                events.onMusicPref(member, MusicLevel.fromWire(pref.muted, pref.volume), pref.onSpeaker, pref.recording)
+                                val vol = if (pref.muted) 0 else pref.volume.coerceIn(0, 100)
+                                events.onMusicPref(member, vol, pref.onSpeaker, pref.recording)
                             }
                         ControlCode.MUSIC_CMD ->
                             MusicCommand.decode(rxBuffer, PacketHeader.HEADER_SIZE + 1, payloadLen - 1)?.let { command ->
@@ -345,8 +376,10 @@ class UdpGroupGateway(
 
         /** The Host removed [member]: tell it, then keep it out for the rest of this ride. */
         fun kick(member: Member) {
-            if (members.remove(member.address) == null) return
+            val removed = members.remove(member.address, member) || members.values.remove(member)
+            if (!removed) return
             if (member.riderKey != 0) removedKeys += member.riderKey
+            removedIps += member.address.address
             departedUntil[member.address] = Long.MAX_VALUE
             member.heartbeat.stop()
             log("Rider ${member.senderId} '${member.name}' removed by the Host")

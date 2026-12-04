@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- One song in the queue sheet: its number (or the playing marker), title, remove, drag handle. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:foreground="?attr/selectableItemBackground"
@@ -32,7 +33,7 @@
             android:importantForAccessibility="no"
             android:src="@drawable/ic_queue_playing"
             android:visibility="gone"
-            android:tint="@color/signal_amber" />
+            app:tint="@color/signal_amber" />
     </FrameLayout>
 
     <TextView
@@ -54,7 +55,7 @@
         android:padding="13dp"
         android:scaleType="fitCenter"
         android:src="@drawable/ic_queue_remove"
-        android:tint="@color/ink_slate" />
+        app:tint="@color/ink_slate" />
 
     <ImageView
         android:id="@+id/imgQueueDrag"
@@ -63,5 +64,5 @@
         android:padding="12dp"
         android:scaleType="fitCenter"
         android:src="@drawable/ic_queue_drag"
-        android:tint="@color/ink_dim" />
+        app:tint="@color/ink_dim" />
 </LinearLayout>

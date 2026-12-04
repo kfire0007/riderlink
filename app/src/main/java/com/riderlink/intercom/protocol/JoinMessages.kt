@@ -36,7 +36,7 @@ data class JoinRequest(
         const val MAX_NAME_BYTES: Int = 32
 
         fun decode(bytes: ByteArray, offset: Int, length: Int): JoinRequest? {
-            if (length < 1) return null
+            if (offset < 0 || length < 1 || offset > bytes.size - length) return null
             val nameLen = bytes[offset].toInt() and 0xFF
             if (nameLen > MAX_NAME_BYTES || length < 1 + nameLen + 1) return null
             val name = String(bytes, offset + 1, nameLen, StandardCharsets.UTF_8)
@@ -97,7 +97,7 @@ data class JoinAck(
         const val FLAG_TWO_WAY: Int = 0x01
 
         fun decode(bytes: ByteArray, offset: Int, length: Int): JoinAck? {
-            if (length < 3) return null
+            if (offset < 0 || length < 3 || offset > bytes.size - length) return null
             return JoinAck(
                 assignedSenderId = bytes[offset].toInt() and 0xFF,
                 codecId = bytes[offset + 1],

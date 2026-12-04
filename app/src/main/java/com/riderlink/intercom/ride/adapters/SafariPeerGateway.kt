@@ -115,6 +115,7 @@ class SafariPeerGateway(
                 server.sendTextControl("ctrl:goodbye")
                 // A token nobody holds: the page's automatic reconnect is refused until the ride ends.
                 server.updateSessionToken(10_000 + SecureRandom().nextInt(50_000))
+                server.disconnectClient()
             }
         }
     }
@@ -128,7 +129,10 @@ class SafariPeerGateway(
                 val s = session?.takeUnless { it.removed.get() } ?: return
                 // A Two-way ride that already has its other rider turns a new iPhone away (ADR 0006).
                 if (!s.linkedOnce && !s.events.admitNewRider(LinkKind.SAFARI)) {
-                    io.execute { server.sendTextControl("ctrl:goodbye") }
+                    io.execute {
+                        server.sendTextControl("ctrl:goodbye")
+                        server.disconnectClient()
+                    }
                     return
                 }
                 s.linkedOnce = true
@@ -188,9 +192,11 @@ class SafariPeerGateway(
                 .onFailure { log("Safari bridge failed to start: ${it.message}") }
         }
         pingTask?.cancel(false)
-        pingTask = pingTimer.scheduleAtFixedRate({
-            if (server.isClientConnected) {
-                io.execute { server.sendPing(System.nanoTime() / 1_000_000L) }
+        pingTask = pingTimer.scheduleWithFixedDelay({
+            runCatching {
+                if (server.isClientConnected) {
+                    io.execute { server.sendPing(System.nanoTime() / 1_000_000L) }
+                }
             }
         }, PING_INTERVAL_MS, PING_INTERVAL_MS, TimeUnit.MILLISECONDS)
         return port

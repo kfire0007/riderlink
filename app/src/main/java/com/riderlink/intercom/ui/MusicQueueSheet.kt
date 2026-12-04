@@ -52,6 +52,7 @@ class MusicQueueSheet(
 
     /** Collects [HostMusicPlayer.state] while the sheet is open. */
     private var following: Job? = null
+    private var confirmDialog: AlertDialog? = null
     private var latest = MusicState()
     private var query = ""
 
@@ -104,7 +105,11 @@ class MusicQueueSheet(
         following = activity.lifecycleScope.launch { player.state.collect { render(it) } }
     }
 
-    fun dismiss() = dialog.dismiss()
+    fun dismiss() {
+        confirmDialog?.dismiss()
+        confirmDialog = null
+        dialog.dismiss()
+    }
 
     private fun stopFollowing() {
         following?.cancel()
@@ -112,7 +117,8 @@ class MusicQueueSheet(
     }
 
     private fun confirmClear() {
-        AlertDialog.Builder(activity)
+        confirmDialog?.dismiss()
+        confirmDialog = AlertDialog.Builder(activity)
             .setTitle(R.string.music_queue_clear_title)
             .setMessage(R.string.music_queue_clear_message)
             .setPositiveButton(R.string.music_queue_clear_confirm) { _, _ ->

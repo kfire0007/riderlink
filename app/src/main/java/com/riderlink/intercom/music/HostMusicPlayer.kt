@@ -7,6 +7,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.riderlink.intercom.audio.AudioConfig
@@ -94,8 +95,22 @@ class HostMusicPlayer(
     /** Adds [uris] to the end of the queue; starts playing if nothing was. */
     fun add(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Thread({
+                uris.forEach(::keepReadable)
+                addTracks(uris.map { MusicTrack(it, titleOf(it)) })
+            }, "RiderLink-MusicAdd").apply {
+                isDaemon = true
+                start()
+            }
+            return
+        }
         uris.forEach(::keepReadable)
-        val tracks = uris.map { MusicTrack(it, titleOf(it)) }
+        addTracks(uris.map { MusicTrack(it, titleOf(it)) })
+    }
+
+    private fun addTracks(tracks: List<MusicTrack>) {
+        if (tracks.isEmpty()) return
         synchronized(lock) {
             val s = _state.value
             val startNow = s.current == null || (!s.playing && order.atEnd && ring.available == 0)
@@ -377,17 +392,20 @@ class HostMusicPlayer(
                 durationMs = (format.getLong(MediaFormat.KEY_DURATION) / 1000).coerceAtLeast(0)
                 publishProgress(framesPlayed.get())
             }
-            codec = MediaCodec.createDecoderByType(mime).apply {
-                configure(format, null, null, 0)
-                start()
-            }
+            runCatching { format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT) }
+            codec = MediaCodec.createDecoderByType(mime)
+            codec.configure(format, null, null, 0)
+            codec.start()
 
             var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            require(sampleRate > 0 && channels > 0) { "invalid audio format: ${sampleRate}Hz ${channels}ch" }
             var floatPcm = false
             var resampler = Resampler(sampleRate, AudioConfig.SAMPLE_RATE_HZ)
             val info = MediaCodec.BufferInfo()
             var inputDone = false
+            var extractorDone = false
+            var stalledOutputs = 0
             var mono = ShortArray(4096)
             var shorts = ShortArray(8192)
             var floats = FloatArray(0)
@@ -397,14 +415,19 @@ class HostMusicPlayer(
                 if (!inputDone) {
                     val inIdx = codec.dequeueInputBuffer(TIMEOUT_US)
                     if (inIdx >= 0) {
-                        val buf = codec.getInputBuffer(inIdx)!!
-                        val size = extractor.readSampleData(buf, 0)
-                        if (size < 0) {
+                        if (extractorDone) {
                             codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
-                            codec.queueInputBuffer(inIdx, 0, size, extractor.sampleTime, 0)
-                            extractor.advance()
+                            val buf = codec.getInputBuffer(inIdx)!!
+                            val size = extractor.readSampleData(buf, 0)
+                            if (size < 0) {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                codec.queueInputBuffer(inIdx, 0, size, extractor.sampleTime, 0)
+                                if (!extractor.advance()) extractorDone = true
+                            }
                         }
                     }
                 }
@@ -415,11 +438,25 @@ class HostMusicPlayer(
                         val f = codec.outputFormat
                         sampleRate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                        floatPcm = f.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
-                            f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+                        require(sampleRate > 0 && channels > 0) { "invalid output format: ${sampleRate}Hz ${channels}ch" }
+                        val pcmEnc = if (f.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                            f.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                        } else {
+                            AudioFormat.ENCODING_PCM_16BIT
+                        }
+                        require(pcmEnc == AudioFormat.ENCODING_PCM_16BIT || pcmEnc == AudioFormat.ENCODING_PCM_FLOAT) {
+                            "unsupported PCM encoding: $pcmEnc"
+                        }
+                        floatPcm = pcmEnc == AudioFormat.ENCODING_PCM_FLOAT
                         resampler = Resampler(sampleRate, AudioConfig.SAMPLE_RATE_HZ)
                     }
+                    outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                        if (inputDone && ++stalledOutputs >= MAX_STALLED_OUTPUTS) {
+                            throw IllegalStateException("decoder stalled after EOS")
+                        }
+                    }
                     outIdx >= 0 -> {
+                        stalledOutputs = 0
                         val buf = codec.getOutputBuffer(outIdx)!!.order(ByteOrder.LITTLE_ENDIAN)
                         buf.position(info.offset)
                         buf.limit(info.offset + info.size)
@@ -520,6 +557,7 @@ class HostMusicPlayer(
         private const val MAX_QUICK_FAILURES = 3
 
         const val TIMEOUT_US = 10_000L
+        const val MAX_STALLED_OUTPUTS = 250
         const val MAX_FOLDER_DEPTH = 3
 
         /** 25 frames of 20 ms: progress updates twice a second. */

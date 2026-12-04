@@ -53,9 +53,14 @@ class WavChunkWriter(
         index++
         inChunk = 0
         val f = RandomAccessFile(File(dir, "%s-%04d.wav".format(prefix, index)), "rw")
-        f.setLength(0)
-        f.write(header(0))
-        file = f
+        try {
+            f.setLength(0)
+            f.write(header(0))
+            file = f
+        } catch (e: Exception) {
+            runCatching { f.close() }
+            throw e
+        }
     }
 
     private fun closeChunk() {

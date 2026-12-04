@@ -69,10 +69,15 @@
     <string name="ptt_idle_sub">Screen, Vol Down, or headset</string>
     <string name="ptt_active">Transmitting</string>
     <string name="ptt_active_sub">Release to stop</string>
-    <string name="mic_sensitivity_label">Mic sensitivity (Low ignores more noise; High catches a quiet voice)</string>
-    <string name="mic_sensitivity_low">Low</string>
+    <string name="mic_sensitivity_label">Mic pickup</string>
+    <string name="mic_sensitivity_low">Strict</string>
     <string name="mic_sensitivity_normal">Normal</string>
-    <string name="mic_sensitivity_high">High</string>
+    <string name="mic_sensitivity_high">Sensitive</string>
+    <string name="mic_sensitivity_always_open">Open</string>
+    <string name="mic_sensitivity_desc_low">Strict: blocks loud wind &amp; engine noise</string>
+    <string name="mic_sensitivity_desc_normal">Normal: balanced hands-free voice gate</string>
+    <string name="mic_sensitivity_desc_high">Sensitive: picks up quiet voices easily</string>
+    <string name="mic_sensitivity_desc_always_open">Always open: mic stays open continuously (no cutoff)</string>
     <string name="diagnostics_button">Diagnostics</string>
     <string name="end_ride_button">End ride</string>
 
@@ -148,7 +153,7 @@
     <string name="music_play">Play</string>
     <string name="music_pause">Pause</string>
     <string name="music_next">Next song</string>
-    <string name="music_level_label">Music level for you (talking always turns it down)</string>
+    <string name="music_level_label">Your music volume (ducks when talking)</string>
     <string name="music_level_off">Off</string>
     <string name="music_level_low">Low</string>
     <string name="music_level_medium">Medium</string>
@@ -169,7 +174,7 @@
     <string name="pocket_hint">Touch and hold anywhere to wake the screen</string>
     <string name="ride_settings_title">Ride settings</string>
     <string name="talk_mode_label">Talk mode</string>
-    <string name="mic_sensitivity_title">Mic sensitivity</string>
+    <string name="mic_sensitivity_title">Mic pickup</string>
     <string name="end_ride_hold">Hold to end ride</string>
     <string name="end_ride_hold_hint">Hold the button to end the ride.</string>
     <string name="music_shuffle">Shuffle</string>

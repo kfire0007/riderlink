@@ -139,9 +139,17 @@ class MusicLibrarySheet(
         }
         // Back from app settings with the permission now on: fill the list.
         activity.lifecycle.addObserver(LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && dialog.isShowing && rows == null && loadJob?.isActive != true &&
-                library.hasPermission()
-            ) load()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> if (dialog.isShowing && rows == null && loadJob?.isActive != true &&
+                    library.hasPermission()
+                ) load()
+                Lifecycle.Event.ON_DESTROY -> {
+                    permissionLauncher?.unregister()
+                    permissionLauncher = null
+                    dialog.dismiss()
+                }
+                else -> Unit
+            }
         })
     }
 

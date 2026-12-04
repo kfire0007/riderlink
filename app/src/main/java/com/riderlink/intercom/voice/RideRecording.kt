@@ -21,6 +21,7 @@ import com.riderlink.intercom.service.TalkControlState
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The ride logger's link to the voice side (ticket 21): records every Ride in debug builds, and in
@@ -60,12 +62,20 @@ class RideRecording(
 
     private var jobs: List<Job> = emptyList()
 
+    init {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                File(appContext.cacheDir, "ride-logs").listFiles()?.forEach { it.delete() }
+            }
+        }
+    }
+
     fun onPipelineStarted(role: RideRole?) {
         if (!enabled || recorder.recording.value) return
         recorder.start(header(role))
         ride.setRecording(true)
         jobs = listOf(
-            scope.launch { sampleEverySecond() },
+            scope.launch(Dispatchers.IO) { sampleEverySecond() },
             scope.launch { ride.state.collect { logRide(it) } },
             scope.launch { route.map { describe(it) }.distinctUntilChanged().collect { recorder.event("route $it") } },
             scope.launch { talk.map { describe(it) }.distinctUntilChanged().collect { recorder.event("talk $it") } }
@@ -77,8 +87,9 @@ class RideRecording(
         jobs = emptyList()
         lastRide = null
         if (!recorder.recording.value) return
-        recorder.stop()
         ride.setRecording(false)
+        if (!debugBuild) profile.rideRecorderOn = false
+        scope.launch(Dispatchers.IO) { recorder.stop() }
     }
 
     /** A marker ("something was wrong here"), from the ride screen or a headset triple press. */

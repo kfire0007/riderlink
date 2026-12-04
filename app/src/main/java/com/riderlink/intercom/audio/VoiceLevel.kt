@@ -59,13 +59,13 @@ class VoiceLevel {
 
     companion object {
         /** Where speech is aimed (frame RMS). */
-        const val TARGET_DBFS = -18.0
+        const val TARGET_DBFS = -16.0
         const val MAX_BOOST_DB = 20.0
-        const val MAX_CUT_DB = 20.0
-        /** Down fast: 1.5 dB per 20 ms frame (about 75 dB a second). */
-        const val DOWN_DB_PER_FRAME = 1.5
-        /** Up slowly: 0.06 dB per frame (3 dB a second). */
-        const val UP_DB_PER_FRAME = 0.06
+        const val MAX_CUT_DB = 6.0
+        /** Down gently (~20 dB/s) so headset limiter peaks don't crush speech gain. */
+        const val DOWN_DB_PER_FRAME = 0.4
+        /** Up smoothly (~10 dB/s) so gain recovers between phrases. */
+        const val UP_DB_PER_FRAME = 0.2
         /** Frames quieter than this don't move the gain. */
         const val QUIET_FLOOR_DBFS = -60.0
         private const val LIMIT_INPUT = 4 * 32_768

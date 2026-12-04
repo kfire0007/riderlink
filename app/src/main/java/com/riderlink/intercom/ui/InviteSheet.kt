@@ -12,6 +12,7 @@ import com.riderlink.intercom.ride.LinkKind
 import com.riderlink.intercom.ride.NetworkKind
 import com.riderlink.intercom.ride.RideState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -33,6 +34,8 @@ class InviteSheet(private val activity: AppCompatActivity) {
     private var ride: RideState? = null
     private var linkedWhenOpened = 0
     private val qrCache = HashMap<String, Bitmap>(4)
+    private var qrJob: Job? = null
+    private var currentQrContent: String? = null
 
     val isShowing: Boolean get() = dialog.isShowing
 
@@ -99,16 +102,25 @@ class InviteSheet(private val activity: AppCompatActivity) {
         binding.btnInviteStep.setText(if (iphoneStep2) R.string.invite_back_to_step1 else R.string.invite_step2)
         val content = v.qr
         binding.frameInviteQr.visibility = if (content != null) View.VISIBLE else View.GONE
-        if (content != null) drawQr(content)
+        if (content != null) {
+            drawQr(content)
+        } else {
+            currentQrContent = null
+            qrJob?.cancel()
+        }
     }
 
     private fun drawQr(content: String) {
+        currentQrContent = content
+        qrJob?.cancel()
         qrCache[content]?.let { binding.imgInviteQr.setImageBitmap(it); return }
         binding.imgInviteQr.setImageDrawable(null)
-        activity.lifecycleScope.launch {
+        qrJob = activity.lifecycleScope.launch {
             val bmp = withContext(Dispatchers.Default) { QrBitmapGenerator.generate(content) }
             qrCache[content] = bmp
-            if (binding.frameInviteQr.visibility == View.VISIBLE) binding.imgInviteQr.setImageBitmap(bmp)
+            if (currentQrContent == content && binding.frameInviteQr.visibility == View.VISIBLE) {
+                binding.imgInviteQr.setImageBitmap(bmp)
+            }
         }
     }
 }

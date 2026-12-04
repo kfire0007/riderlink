@@ -32,6 +32,7 @@ class Ride(
     /** This phone's Rider name, for the Host's own roster entry. */
     private val hostRiderName: () -> String = { "Rider" },
     private val newSessionToken: () -> Int = SessionToken::generate,
+    initialMusicVolume: Int = DEFAULT_MUSIC_VOLUME,
     private val log: (String) -> Unit = {},
     /** A monotonic clock in ms, for rate-limiting riders' music buttons. */
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L }
@@ -42,7 +43,12 @@ class Ride(
     private val _stats = MutableStateFlow(RideStats())
     val stats: StateFlow<RideStats> = _stats.asStateFlow()
 
-    private val _musicLevel = MutableStateFlow(MusicLevel.DEFAULT)
+    private val _musicVolume = MutableStateFlow(initialMusicVolume.coerceIn(0, 100))
+
+    /** How loud this phone's rider wants the group music (0..100); kept across rides. */
+    val musicVolume: StateFlow<Int> = _musicVolume.asStateFlow()
+
+    private val _musicLevel = MutableStateFlow(MusicLevel.fromWire(initialMusicVolume <= 0, initialMusicVolume))
 
     /** How loud this phone's rider wants the group music; kept across rides. */
     val musicLevel: StateFlow<MusicLevel> = _musicLevel.asStateFlow()
@@ -82,6 +88,7 @@ class Ride(
     // Group music (docs/adr/0003).
     private var hostNowPlaying: String? = null
     private val musicLevels = ConcurrentHashMap<PeerLink, MusicLevel>()
+    private val musicVolumes = ConcurrentHashMap<PeerLink, Int>()
 
     /** Host: riders whose phone plays through its speaker; their voice doesn't duck the music. */
     private val speakerLinks: MutableSet<PeerLink> = ConcurrentHashMap.newKeySet()
@@ -94,6 +101,7 @@ class Ride(
 
     /** Host: the kind of ride being hosted, readable from gateway threads (admission). */
     @Volatile private var hostRideKind = RideKind.GROUP
+    private val twoWaySlotTaken = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Host: riders whose phone records the ride. */
     private val recordingLinks: MutableSet<PeerLink> = ConcurrentHashMap.newKeySet()
@@ -189,6 +197,9 @@ class Ride(
     /** Hot path, any thread: how loud [link]'s rider wants the group music. */
     fun musicLevelOf(link: PeerLink): MusicLevel = musicLevels[link] ?: MusicLevel.DEFAULT
 
+    /** Hot path, any thread: how loud [link]'s rider wants the group music (0..100). */
+    fun musicVolumeOf(link: PeerLink): Int = musicVolumes[link] ?: DEFAULT_MUSIC_VOLUME
+
     /** Hot path, any thread: whether [link]'s rider talking ducks the music (not while on speaker). */
     fun ducksMusic(link: PeerLink): Boolean = link !in speakerLinks
 
@@ -200,8 +211,13 @@ class Ride(
     }
 
     /** Either role: how loud this rider wants the group music. A Peer tells its Host. */
-    fun setMusicLevel(level: MusicLevel) = scheduler.post {
-        _musicLevel.value = level
+    fun setMusicLevel(level: MusicLevel) = setMusicVolume(if (level == MusicLevel.OFF) 0 else level.wireVolume)
+
+    /** Either role: how loud this rider wants the group music (0..100). A Peer tells its Host. */
+    fun setMusicVolume(volume: Int) = scheduler.post {
+        val clamped = volume.coerceIn(0, 100)
+        _musicVolume.value = clamped
+        _musicLevel.value = MusicLevel.fromWire(clamped <= 0, clamped)
         sendMusicPrefToHost()
     }
 
@@ -246,9 +262,9 @@ class Ride(
         links.keys.forEach { it.sendMusicCommand(command) }
     }
 
-    /** Peer: tells the Host this rider's music level, whether it's on speaker, and if it records (MUSIC_PREF). */
+    /** Peer: tells the Host this rider's music volume, whether it's on speaker, and if it records (MUSIC_PREF). */
     private fun sendMusicPrefToHost() {
-        if (_state.value.role == RideRole.PEER) links.keys.forEach { it.sendMusicPref(_musicLevel.value, onSpeaker, recording) }
+        if (_state.value.role == RideRole.PEER) links.keys.forEach { it.sendMusicPref(_musicVolume.value, onSpeaker, recording) }
     }
 
     /** Host, from the voice side: who is talking right now (for the roster's speaking badges). */
@@ -498,10 +514,12 @@ class Ride(
         androidGateway.close()
         safariGateway?.close()
         links.clear()
+        twoWaySlotTaken.set(false)
         voiceLinks = emptyList()
         mutedLinks.clear()
         mutedSnapshot = emptySet()
         musicLevels.clear()
+        musicVolumes.clear()
         speakerLinks.clear()
         recordingLinks.clear()
         musicCommandTimes.clear()
@@ -514,11 +532,12 @@ class Ride(
     // --- Links -----------------------------------------------------------------------------
 
     private fun onLinked(link: PeerLink) {
+        if (hostRideKind == RideKind.TWO_WAY) twoWaySlotTaken.set(true)
         val existing = links[link]
         log("${link.kind} link ${if (existing == null) "linked" else "recovered"}")
         links[link] = existing?.copy(status = LinkStatus.LINKED) ?: RideLink(link.kind, LinkStatus.LINKED)
         if (existing == null && localOnCall) link.sendControl(PeerControl.ON_CALL)
-        if (existing == null && _state.value.role == RideRole.PEER) link.sendMusicPref(_musicLevel.value, onSpeaker, recording)
+        if (existing == null && _state.value.role == RideRole.PEER) link.sendMusicPref(_musicVolume.value, onSpeaker, recording)
         publishLinks()
         val phase = _state.value.phase
         if (phase == RidePhase.WaitingForPeers || phase == RidePhase.Linking) {
@@ -551,14 +570,18 @@ class Ride(
     private fun dropLink(link: PeerLink) {
         links.remove(link)
         musicLevels.remove(link)
+        musicVolumes.remove(link)
         speakerLinks.remove(link)
         recordingLinks.remove(link)
         musicCommandTimes.remove(link)
         if (mutedLinks.remove(link)) mutedSnapshot = mutedLinks.toSet()
         speakingLinks = speakingLinks - link
         publishLinks()
-        if (links.isEmpty() && _state.value.phase == RidePhase.Riding) {
-            _state.value = _state.value.copy(phase = RidePhase.WaitingForPeers)
+        if (links.isEmpty()) {
+            twoWaySlotTaken.set(false)
+            if (_state.value.phase == RidePhase.Riding) {
+                _state.value = _state.value.copy(phase = RidePhase.WaitingForPeers)
+            }
         }
     }
 
@@ -787,13 +810,15 @@ class Ride(
             if (link in voiceLinks) voiceReceiver.onVoice(link, codecId, sequence, senderTimeMs, bytes, offset, length)
         }
 
-        override fun onRejected(link: PeerLink, reason: String) = onScheduler(myEpoch) { fail(reason) }
+        override fun onRejected(link: PeerLink, reason: String) = onScheduler(myEpoch) {
+            linkLostRetry.stop()
+            fail(reason)
+        }
 
         override fun isTwoWayRide(): Boolean = hostRideKind == RideKind.TWO_WAY
 
         override fun admitNewRider(kind: LinkKind): Boolean {
-            // voiceLinks includes a reconnecting rider, who keeps the one place.
-            if (hostRideKind != RideKind.TWO_WAY || voiceLinks.isEmpty()) return true
+            if (hostRideKind != RideKind.TWO_WAY || twoWaySlotTaken.compareAndSet(false, true)) return true
             onScheduler(myEpoch) {
                 log("Turned away a $kind phone: this is a two-way ride")
                 _state.value = _state.value.copy(refusedRiders = _state.value.refusedRiders + 1)
@@ -811,9 +836,14 @@ class Ride(
         override fun onRoster(link: PeerLink, roster: RosterSync, yourId: Int) =
             onScheduler(myEpoch) { this@Ride.onRoster(roster, yourId) }
 
-        override fun onMusicPref(link: PeerLink, level: MusicLevel, onSpeaker: Boolean, recording: Boolean) = onScheduler(myEpoch) {
+        override fun onMusicPref(link: PeerLink, level: MusicLevel, onSpeaker: Boolean, recording: Boolean) =
+            onMusicPref(link, if (level == MusicLevel.OFF) 0 else level.wireVolume, onSpeaker, recording)
+
+        override fun onMusicPref(link: PeerLink, volume: Int, onSpeaker: Boolean, recording: Boolean) = onScheduler(myEpoch) {
             if (link !in links) return@onScheduler
-            musicLevels[link] = level
+            val clamped = volume.coerceIn(0, 100)
+            musicVolumes[link] = clamped
+            musicLevels[link] = MusicLevel.fromWire(clamped <= 0, clamped)
             if (onSpeaker) speakerLinks.add(link) else speakerLinks.remove(link)
             val changed = if (recording) recordingLinks.add(link) else recordingLinks.remove(link)
             if (changed) publishRoster()
@@ -841,5 +871,6 @@ class Ride(
         /** A rider's music buttons: at most this many accepted per [MUSIC_COMMAND_WINDOW_MS]. */
         const val MAX_MUSIC_COMMANDS_PER_WINDOW = 4
         const val MUSIC_COMMAND_WINDOW_MS = 1_000L
+        const val DEFAULT_MUSIC_VOLUME = 60
     }
 }

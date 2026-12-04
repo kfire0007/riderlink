@@ -86,13 +86,21 @@ class HeadsetRouteManager(context: Context) {
         override fun onReceive(context: Context?, intent: Intent?) {
             val state = intent?.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, AudioManager.SCO_AUDIO_STATE_ERROR)
             val connected = state == AudioManager.SCO_AUDIO_STATE_CONNECTED
+            if (state == AudioManager.SCO_AUDIO_STATE_DISCONNECTED && legacyScoRequested) {
+                legacyScoRequested = false
+                legacyScoConnected = false
+                if (started && !suspendedForCall) updateBestRoute(isRetry = true)
+                return
+            }
             if (connected == legacyScoConnected) return
             legacyScoConnected = connected
             if (connected) reopenWatch?.back("SCO audio connected")
             // The SCO mic is listed once the link is up; pick it now instead of waiting for a retry.
-            if (started && !suspendedForCall) updateBestRoute(isRetry = true)
+            if (started && !suspendedForCall) updateBestRoute(isRetry = !connected)
         }
     }
+
+    private var commDeviceListener: Any? = null
 
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
@@ -126,7 +134,11 @@ class HeadsetRouteManager(context: Context) {
         suspendedForCall = false
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
         audioManager.registerAudioDeviceCallback(deviceCallback, routeHandler)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) registerScoReceiver()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            registerCommDeviceListener()
+        } else {
+            registerScoReceiver()
+        }
         updateBestRoute()
     }
 
@@ -157,6 +169,7 @@ class HeadsetRouteManager(context: Context) {
             audioManager.unregisterAudioDeviceCallback(deviceCallback)
         } catch (_: Exception) {
         }
+        unregisterCommDeviceListener()
         unregisterScoReceiver()
         clearActiveCommunicationRoute()
         audioManager.mode = AudioManager.MODE_NORMAL
@@ -256,8 +269,12 @@ class HeadsetRouteManager(context: Context) {
             }
             log("reopen: released the headset's call audio; asking again in $gapMs ms")
             routeHandler.postDelayed({
+                if (reopenWatch !== watch) return@postDelayed
                 holdRouteForReopen = false
-                if (!started || suspendedForCall) return@postDelayed
+                if (!started || suspendedForCall) {
+                    reopenWatch = null
+                    return@postDelayed
+                }
                 watch.listenForDevice()
                 updateBestRoute()
                 log("reopen: asked for the headset's call audio again")
@@ -296,6 +313,29 @@ class HeadsetRouteManager(context: Context) {
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
+    private fun registerCommDeviceListener() {
+        if (commDeviceListener != null) return
+        val listener = AudioManager.OnCommunicationDeviceChangedListener { device ->
+            if (!started || suspendedForCall || holdRouteForReopen) return@OnCommunicationDeviceChangedListener
+            val expected = _routeState.value.routeType
+            val onBt = device != null && HeadsetMic.isBluetoothHeadset(device.type)
+            val onWired = device != null && HeadsetMic.isWiredHeadset(device.type)
+            val diverged = (expected == AudioRouteType.BLUETOOTH_HEADSET && !onBt) ||
+                (expected == AudioRouteType.WIRED_HEADSET && !onWired)
+            if (diverged) updateBestRoute(isRetry = true)
+        }
+        commDeviceListener = listener
+        runCatching { audioManager.addOnCommunicationDeviceChangedListener({ routeHandler.post(it) }, listener) }
+    }
+
+    private fun unregisterCommDeviceListener() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val listener = commDeviceListener as? AudioManager.OnCommunicationDeviceChangedListener ?: return
+        commDeviceListener = null
+        runCatching { audioManager.removeOnCommunicationDeviceChangedListener(listener) }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
     private fun updateRouteApi31() {
         val devices = audioManager.availableCommunicationDevices
         val btDevice = devices.firstOrNull { HeadsetMic.isBluetoothHeadset(it.type) }
@@ -303,6 +343,7 @@ class HeadsetRouteManager(context: Context) {
         val speakerDevice = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
 
         val chosen = btDevice ?: wiredDevice ?: speakerDevice
+        var pendingRetry = false
         if (chosen != null) {
             val accepted = try {
                 audioManager.setCommunicationDevice(chosen)
@@ -310,10 +351,23 @@ class HeadsetRouteManager(context: Context) {
                 false
             }
             // Android can say yes and still not switch (Bluetooth not ready yet): check, and retry.
-            if (!accepted || audioManager.communicationDevice?.id != chosen.id) scheduleRetry()
+            if (!accepted || audioManager.communicationDevice?.id != chosen.id) {
+                pendingRetry = scheduleRetry()
+            }
         }
 
-        publishRoute(btDevice ?: wiredDevice)
+        val targetHeadset = btDevice ?: wiredDevice
+        val published = if (targetHeadset != null && !pendingRetry && audioManager.communicationDevice?.id != targetHeadset.id) {
+            val active = audioManager.communicationDevice
+            if (active != null && (HeadsetMic.isBluetoothHeadset(active.type) || HeadsetMic.isWiredHeadset(active.type))) {
+                active
+            } else {
+                null
+            }
+        } else {
+            targetHeadset
+        }
+        publishRoute(published)
     }
 
     @Suppress("DEPRECATION")

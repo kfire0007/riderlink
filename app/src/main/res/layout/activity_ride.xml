@@ -496,62 +496,45 @@
                         app:iconSize="20dp" />
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/txtMusicLevelLabel"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:text="@string/music_level_label"
-                    android:textAppearance="@style/TextAppearance.RiderLink.Caption" />
-
-                <com.google.android.material.button.MaterialButtonToggleGroup
-                    android:id="@+id/toggleMusicLevel"
+                <LinearLayout
+                    android:id="@+id/rowMusicVolumeHeader"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    app:selectionRequired="true"
-                    app:singleSelection="true">
+                    android:layout_marginTop="16dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnMusicOff"
-                        style="@style/Widget.RiderLink.Button.Segment"
+                    <TextView
+                        android:id="@+id/txtMusicLevelLabel"
                         android:layout_width="0dp"
-                        android:layout_height="48dp"
+                        android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:paddingStart="0dp"
-                        android:paddingEnd="0dp"
-                        android:text="@string/music_level_off" />
+                        android:text="@string/music_level_label"
+                        android:textAppearance="@style/TextAppearance.RiderLink.Caption" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnMusicLow"
-                        style="@style/Widget.RiderLink.Button.Segment"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_weight="1"
-                        android:paddingStart="0dp"
-                        android:paddingEnd="0dp"
-                        android:text="@string/music_level_low" />
+                    <TextView
+                        android:id="@+id/txtMusicVolumeValue"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="60%"
+                        android:textAppearance="@style/TextAppearance.RiderLink.Value"
+                        android:textColor="@color/signal_amber"
+                        android:textSize="13sp" />
+                </LinearLayout>
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnMusicMedium"
-                        style="@style/Widget.RiderLink.Button.Segment"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_weight="1"
-                        android:paddingStart="0dp"
-                        android:paddingEnd="0dp"
-                        android:text="@string/music_level_medium" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnMusicFull"
-                        style="@style/Widget.RiderLink.Button.Segment"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_weight="1"
-                        android:paddingStart="0dp"
-                        android:paddingEnd="0dp"
-                        android:text="@string/music_level_full" />
-                </com.google.android.material.button.MaterialButtonToggleGroup>
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/sliderMusicVolume"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:value="60"
+                    android:valueFrom="0"
+                    android:valueTo="100"
+                    android:stepSize="5"
+                    app:labelBehavior="gone"
+                    app:thumbColor="@color/signal_amber"
+                    app:trackColorActive="@color/signal_amber"
+                    app:trackColorInactive="@color/panel_raised" />
             </LinearLayout>
 
             <!-- INVITE (spec 8.4): the Host of a Group ride invites another rider mid-ride -->

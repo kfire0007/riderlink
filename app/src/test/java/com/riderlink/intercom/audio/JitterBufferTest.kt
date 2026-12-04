@@ -115,6 +115,17 @@ class JitterBufferTest {
     }
 
     @Test
+    fun a400msWifiBurst_isBufferedWithoutOverflowDrops() {
+        val jb = buffer()
+        for (s in 1L..20L) {
+            jb.pcm(s, s.toInt() * 10, senderMs = s * 20)
+        }
+        assertEquals(0L, jb.packetsDroppedOverflow)
+        val decoded = List(20) { jb.tick() }
+        assertEquals((1..20).map { it * 10 }, decoded)
+    }
+
+    @Test
     fun theTargetFallsBackOnceTheWindowForgetsTheBurst() {
         val jb = buffer()
         for (s in 1L..8L) jb.pcm(s, s.toInt(), senderMs = s * 20)
@@ -131,10 +142,10 @@ class JitterBufferTest {
     @Test
     fun backlogBeyondTheMaximumIsDropped_keepingTheNewest() {
         val jb = buffer()
-        for (s in 1L..15L) jb.pcm(s, s.toInt(), senderMs = s * 20)
-        assertEquals(JitterBuffer.MAX_FRAMES, jb.currentDepthFrames)
-        assertEquals(6L, jb.packetsDroppedOverflow)
-        assertEquals("plays from the oldest kept frame", 7, jb.tick())
+        for (s in 1L..30L) jb.pcm(s, s.toInt(), senderMs = s * 20)
+        assertEquals(JitterBuffer.MAX_BACKLOG_FRAMES, jb.currentDepthFrames)
+        assertEquals(5L, jb.packetsDroppedOverflow)
+        assertEquals("plays from the oldest kept frame", 6, jb.tick())
     }
 
     @Test

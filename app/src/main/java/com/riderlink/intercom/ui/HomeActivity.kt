@@ -4,11 +4,15 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.riderlink.intercom.R
 import com.riderlink.intercom.RiderLinkApp
 import com.riderlink.intercom.databinding.ActivityHomeBinding
 import com.riderlink.intercom.ride.RideRole
 import com.riderlink.intercom.oem.BatteryOptimizationHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class HomeActivity : AppCompatActivity() {
 
@@ -49,8 +53,14 @@ class HomeActivity : AppCompatActivity() {
         renderRiderName()
         // The ride logger's last ride, for testers (ticket 21).
         val recording = RiderLinkApp.from(this).voice.recording
-        binding.btnShareRideLog.visibility =
-            if (recording.enabled && recording.lastFinishedRide() != null) android.view.View.VISIBLE else android.view.View.GONE
+        if (!recording.enabled) {
+            binding.btnShareRideLog.visibility = android.view.View.GONE
+        } else {
+            lifecycleScope.launch {
+                val hasRide = withContext(Dispatchers.IO) { recording.lastFinishedRide() != null }
+                binding.btnShareRideLog.visibility = if (hasRide) android.view.View.VISIBLE else android.view.View.GONE
+            }
+        }
     }
 
     private fun renderRiderName() {
